@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { gzipSync } from "node:zlib";
+import { readWatched } from "./watched-films";
 
 type Control = { down?: boolean; missing?: string[]; badRatings?: boolean };
 
@@ -111,8 +111,7 @@ function tmdb(url: URL, send: (status: number, body: unknown) => void) {
 /** Films 1 to 200 and every film in the watched list. */
 function ratingsFile(bad?: boolean): string {
   const numbers = new Set<number>(Array.from({ length: 200 }, (_, i) => i + 1));
-  const csv = readFileSync(new URL("../data/watched-films.csv", import.meta.url), "utf8");
-  for (const m of csv.matchAll(/,(tt\d+)\s*$/gm)) numbers.add(filmNumber(m[1]));
+  for (const w of readWatched()) numbers.add(filmNumber(w.imdbId));
   const lines = [bad ? "id\trating" : "tconst\taverageRating\tnumVotes"];
   for (const n of numbers) lines.push(`${imdbId(n)}\t${rating(n)}\t${10000 + n}`);
   return lines.join("\n") + "\n";

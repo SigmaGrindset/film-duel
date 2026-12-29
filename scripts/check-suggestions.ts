@@ -1,25 +1,15 @@
 // Prints the top 50 suggestions for a few named favourites, to judge the scoring by eye.
 // Run: npx tsx --env-file=.env.local scripts/check-suggestions.ts "Prisoners" "Se7en"
 // With no titles, every film in the watched list rated 8.0 or higher on IMDb is used.
-import { readFileSync } from "node:fs";
 import { readRatings } from "../src/server/imdb";
 import { directedBy, filmDetails, findByImdbId, inBatches, recommendations, TmdbDown, type FilmBrief } from "../src/server/tmdb";
 import { rank } from "../src/taste/ranking";
 import { DEFAULT_MIN_RATING, directorPointers, shortlist, suggest, type Candidate, type Pointer } from "../src/taste/suggest";
-
-type Watched = { title: string; year: string; imdbId: string };
+import { readWatched, type Watched } from "./watched-films";
 
 const SHORTLIST = 200;
 const SHOWN = 50;
 const dash = (value: unknown) => (value === null || value === undefined ? "-" : String(value));
-
-function readWatched(): Watched[] {
-  const lines = readFileSync(new URL("../data/watched-films.csv", import.meta.url), "utf8").split(/\r?\n/).filter(Boolean);
-  return lines.slice(1).map((line) => {
-    const [, quoted, plain, year, imdbId] = line.match(/^(?:"([^"]*)"|([^,]*)),([^,]*),([^,]*)$/)!;
-    return { title: quoted ?? plain, year, imdbId };
-  });
-}
 
 function pickFavourites(watched: Watched[], titles: string[]): Watched[] {
   return titles.map((title) => {
