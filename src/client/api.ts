@@ -10,9 +10,12 @@ export class Offline extends Error {
   }
 }
 
-/** The server answered, and the answer was a failure. `status` tells a 400 from the rest. */
+/** The server answered, and the answer was a failure. `status` tells a 400 from the rest. `leaving`: the browser is on its way to the login, so say nothing. */
 export class ApiError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly leaving = false,
+  ) {
     super(`The server answered ${status}`);
   }
 }
@@ -32,7 +35,7 @@ function sendToFrontPage(): boolean {
 
 /**
  * Asks the server and gives back its JSON (nothing for a 204). Changes are sent with `keepalive`, so a tap just before
- * closing the app is not lost. When the login has ended the browser goes to `/` and this never answers.
+ * closing the app is not lost. When the login has ended the browser goes to `/` and this fails with `leaving` set.
  */
 export async function call<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
   const { method = "GET", body } = options;
@@ -49,7 +52,8 @@ export async function call<T>(path: string, options: { method?: string; body?: u
   } catch {
     throw new Offline();
   }
-  if ((response.status === 401 || response.status === 403) && sendToFrontPage()) return new Promise<T>(() => {});
+  // Fails, not waits: if the page stays (blocked navigation, restored from the back/forward cache) nothing may hang.
+  if (response.status === 401 || response.status === 403) throw new ApiError(response.status, sendToFrontPage());
   if (!response.ok) throw new ApiError(response.status);
   return (response.status === 204 ? undefined : await response.json().catch(() => {
     throw new Offline();

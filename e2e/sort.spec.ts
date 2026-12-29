@@ -254,6 +254,45 @@ test("coming back to the Duel tab loads again, so a change from another tab show
   await expect(page.getByText("Loved: 1")).toBeVisible();
 });
 
+test.describe("leaving the Duel tab while a save is running", () => {
+  test.use({ allowErrors: true });
+  const tabs = (page: import("@playwright/test").Page) => page.getByRole("navigation");
+
+  async function tapAndComeBack(page: import("@playwright/test").Page, finish: "continue" | "abort") {
+    await freshOwner(page);
+    const first = await heading(page).innerText();
+    await page.route("**/api/library/*", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await (finish === "abort" ? route.abort() : route.continue());
+    });
+    await answer(page, "Loved").click();
+    await expect(page.getByText("1/210")).toBeVisible();
+    await tabs(page).getByRole("link", { name: "My films" }).click();
+    await expect(page).toHaveURL("/my-films");
+    await tabs(page).getByRole("link", { name: "Duel" }).click();
+    return first;
+  }
+
+  test("the film does not reappear while the save runs, and stays sorted when it works", async ({ page }) => {
+    const first = await tapAndComeBack(page, "continue");
+    await expect(page.getByText("1/210")).toBeVisible();
+    await expect(heading(page)).not.toHaveText(first);
+    await page.waitForTimeout(2500);
+    await expect(page.getByText("1/210")).toBeVisible();
+    await expect(heading(page)).not.toHaveText(first);
+    await expect(notSaved(page)).toHaveCount(0);
+  });
+
+  test("when that save fails, the film comes back with the message", async ({ page }) => {
+    const first = await tapAndComeBack(page, "abort");
+    await expect(page.getByText("1/210")).toBeVisible();
+    await expect(heading(page)).not.toHaveText(first);
+    await expect(notSaved(page)).toBeVisible();
+    await expect(heading(page)).toHaveText(first);
+    await expect(page.getByText("0/210")).toBeVisible();
+  });
+});
+
 test("a slow load that started before a tap does not undo it", async ({ page }) => {
   await freshOwner(page);
   const tabs = page.getByRole("navigation");

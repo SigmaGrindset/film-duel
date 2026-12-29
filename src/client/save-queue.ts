@@ -7,7 +7,7 @@ export function createSaveQueue(onIdle: () => void) {
   let pending = 0;
   return {
     pending: () => pending,
-    add(save: () => Promise<unknown>, onFail: () => void) {
+    add(save: () => Promise<unknown>, onFail: (error: unknown) => void) {
       pending++;
       tail = tail
         .then(save)
