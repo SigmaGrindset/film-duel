@@ -10,7 +10,7 @@ const other = "other@example.com";
 const sorted = (tap: Place["tap"]): Place => ({ state: "sorted", tap, skipped: false });
 const duel = (owner: string, a: number, b: number, winner = "a") =>
   getPool().query("insert into duels (id, owner_email, film_a, film_b, winner) values ($1, $2, $3, $4, $5)", [randomUUID(), owner, a, b, winner]);
-const duelCount = async () => (await getPool().query("select count(*)::int n from duels")).rows[0].n;
+const duelCount = async () => (await getPool().query("select count(*) n from duels")).rows[0].n;
 
 beforeEach(async () => {
   await emptyTables();

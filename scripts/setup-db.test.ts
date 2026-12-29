@@ -22,13 +22,13 @@ test("setup adds the films once and keeps answers", async () => {
   await setPlace(me, first.film_id, { state: "sorted", tap: "loved", skipped: false });
   await setupDb(me);
   expect(await place(me, first.film_id)).toMatchObject({ state: "sorted", tap: "loved" });
-  expect((await getPool().query("select count(*)::int n from library where owner_email=$1", [me])).rows[0].n).toBe(210);
+  expect((await getPool().query("select count(*) n from library where owner_email=$1", [me])).rows[0].n).toBe(210);
 });
 
 test("new films are unsorted and already have their IMDb rating", async () => {
   expect(await setupDb(me)).toEqual({ notFound: [] });
   const { rows: found } = await getPool().query(
-    "select count(*) filter (where state = 'unsorted')::int unsorted, count(*) filter (where f.imdb_rating is not null and f.rating_checked_at is not null)::int rated from library l join films f on f.id = l.film_id",
+    "select count(*) filter (where state = 'unsorted') unsorted, count(*) filter (where f.imdb_rating is not null and f.rating_checked_at is not null) rated from library l join films f on f.id = l.film_id",
   );
   expect(found[0]).toEqual({ unsorted: 210, rated: 210 });
 });

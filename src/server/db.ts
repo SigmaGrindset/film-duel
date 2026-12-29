@@ -1,5 +1,15 @@
 import { attachDatabasePool } from "@vercel/functions";
-import { Pool } from "pg";
+import { Pool, types } from "pg";
+
+/** Numbers read as numbers and dates as plain text (YYYY-MM-DD), so no day shifts by time zone. Timestamps stay Dates. */
+const NUMERIC = 1700, DATE = 1082, BIGINT = 20;
+const typeParsers = {
+  getTypeParser: ((oid: number, format?: "text" | "binary") => {
+    if (oid === NUMERIC || oid === BIGINT) return Number;
+    if (oid === DATE) return (value: string) => value;
+    return types.getTypeParser(oid, format);
+  }) as typeof types.getTypeParser,
+};
 
 let pool: Pool | undefined;
 
@@ -12,6 +22,7 @@ export function getPool(): Pool {
       max: Number(process.env.DB_POOL_MAX ?? 5),
       // The free database sleeps when nobody plays and needs a moment to wake up.
       connectionTimeoutMillis: 15_000,
+      types: typeParsers,
     });
     // Without a listener, a dropped idle connection would stop the whole server.
     pool.on("error", (error) => console.error("Database connection dropped:", error.message));
