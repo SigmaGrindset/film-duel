@@ -3,13 +3,13 @@
 // With no titles, every film in the watched list rated 8.0 or higher on IMDb is used.
 import { readFileSync } from "node:fs";
 import { readRatings } from "../src/server/imdb";
-import { filmDetails, findByImdbId, inBatches, recommendations, TmdbDown } from "../src/server/tmdb";
+import { directedBy, filmDetails, findByImdbId, inBatches, recommendations, TmdbDown, type FilmBrief } from "../src/server/tmdb";
 import { rank } from "../src/taste/ranking";
-import { suggest, type Candidate } from "../src/taste/suggest";
+import { DEFAULT_MIN_RATING, directorPointers, shortlist, suggest, type Candidate, type Pointer } from "../src/taste/suggest";
 
 type Watched = { title: string; year: string; imdbId: string };
 
-const SHORTLIST = 150;
+const SHORTLIST = 200;
 const SHOWN = 50;
 const dash = (value: unknown) => (value === null || value === undefined ? "-" : String(value));
 
@@ -55,38 +55,45 @@ async function main() {
   const ranked = rank(loved, []);
   const exclude = new Set(tmdbIds.filter((id): id is number => id !== null));
 
+  // The favourites' recommendations, and everything their directors made.
   const lists = await inBatches(loved, (f) => recommendations(f.id));
-  const pointers = loved.flatMap((f, i) => lists[i].map((film) => ({ from: f.id, to: film.id })));
-  const candidates = new Map<number, Candidate>();
-  for (const film of lists.flat()) {
-    candidates.set(film.id, {
-      id: film.id,
-      originalLanguage: film.originalLanguage,
-      releaseDate: film.releaseDate,
-      adult: film.adult,
-      imdbRating: null,
-      imdbVotes: null,
-    });
-  }
-  const today = new Date().toISOString().slice(0, 10);
-  const score = (all: Candidate[]) => suggest({ ranked, pointers, candidates: all, exclude, minRating: null, today });
+  const favouriteDetails = await inBatches(loved, (f) => filmDetails(f.id));
+  const directorOf = new Map(favouriteDetails.flatMap((d) => d.directors.map((x) => [x.id, x.name] as const)));
+  const directorFilms = await inBatches([...directorOf.keys()], (id) => directedBy(id));
+  const filmsBy = new Map([...directorOf.keys()].map((id, i) => [id, directorFilms[i].map((film) => film.id)]));
+  const directorsOf = new Map(favouriteDetails.map((d) => [d.id, d.directors.map((x) => x.id)]));
 
-  // Recommendation lists carry no IMDb ID, so score once without ratings and look up only the best 150.
-  const shortlist = score([...candidates.values()]).slice(0, SHORTLIST);
-  const details = await inBatches(shortlist, (s) => filmDetails(s.id));
+  const pointers: Pointer[] = [
+    ...loved.flatMap((f, i) => lists[i].map((film) => ({ from: f.id, to: film.id, strength: 1 }))),
+    ...directorPointers(directorsOf, filmsBy),
+  ];
+  const briefs = new Map<number, FilmBrief>();
+  for (const film of [...lists.flat(), ...directorFilms.flat()]) briefs.set(film.id, film);
+  const candidate = (b: FilmBrief): Candidate => ({
+    id: b.id, originalLanguage: b.originalLanguage, releaseDate: b.releaseDate, adult: b.adult, runtime: null, directors: [],
+    imdbRating: null, imdbVotes: null, tmdbRating: b.tmdbRating, tmdbVotes: b.tmdbVotes,
+  });
+  const today = new Date().toISOString().slice(0, 10);
+
+  // Lists carry no length, director or IMDb ID, so look up only the best by TMDB's own numbers.
+  const best = shortlist({ ranked, pointers, candidates: [...briefs.values()].map(candidate), exclude, today }, SHORTLIST);
+  const details = await inBatches(best, (id) => filmDetails(id));
   const ratings = await readRatings(new Set(details.flatMap((d) => (d.imdbId ? [d.imdbId] : []))));
-  const rated = details.map((d): Candidate => {
+  const candidates = details.map((d): Candidate => {
     const imdb = d.imdbId ? ratings.get(d.imdbId) : undefined;
-    return { ...candidates.get(d.id)!, imdbRating: imdb?.rating ?? null, imdbVotes: imdb?.votes ?? null };
+    return { ...candidate(briefs.get(d.id)!), runtime: d.runtime, directors: d.directors.map((x) => x.id), imdbRating: imdb?.rating ?? null, imdbVotes: imdb?.votes ?? null };
   });
   const byId = new Map(details.map((d) => [d.id, d]));
-  const top = score(rated).slice(0, SHOWN);
+  const top = suggest({ ranked, pointers, candidates, exclude, minRating: DEFAULT_MIN_RATING, today }).slice(0, SHOWN);
 
   console.log(`\nTop ${top.length} suggestions:`);
   top.forEach((s, i) => {
     const d = byId.get(s.id)!;
-    const rating = rated.find((c) => c.id === s.id)!.imdbRating;
-    console.log(`${String(i + 1).padStart(2)}. ${d.title} (${dash(d.releaseDate?.slice(0, 4))}) IMDb ${dash(rating?.toFixed(1))}, matches ${s.matches.length}`);
+    const c = candidates.find((x) => x.id === s.id)!;
+    const by = d.directors.find((x) => directorOf.has(x.id));
+    console.log(
+      `${String(i + 1).padStart(2)}. ${d.title} (${dash(d.releaseDate?.slice(0, 4))}) IMDb ${dash(c.imdbRating?.toFixed(1))}, matches ${s.matches.length}${by ? `, by ${by.name}` : ""}`,
+    );
   });
 }
 
