@@ -1,5 +1,5 @@
 import { rank } from "@/taste/ranking";
-import type { Duel, Ranked, Tap } from "@/taste/types";
+import type { Duel, FilmTile, Ranked, SortState, Tap } from "@/taste/types";
 import { getPool } from "./db";
 
 export type Place = {
@@ -48,4 +48,35 @@ export async function loadRanked(email: string): Promise<Ranked[]> {
   );
   const duels = await pool.query<Duel>("select film_a as a, film_b as b, winner from duels where owner_email = $1 order by seq", [email]);
   return rank(films.rows, duels.rows);
+}
+
+/** The quick sort: unsorted films that were not skipped, best known first (no votes last, then lowest id), and the counts. */
+export async function loadSort(email: string): Promise<SortState> {
+  const pool = getPool();
+  const queue = await pool.query<FilmTile>(
+    `select f.id, f.title, extract(year from f.release_date)::int as year, f.poster_path as "posterPath"
+     from library l join films f on f.id = l.film_id
+     where l.owner_email = $1 and l.state = 'unsorted' and not l.skipped
+     order by f.imdb_votes desc nulls last, f.id`,
+    [email],
+  );
+  const counts = await pool.query<{ sorted: number; loved: number; unsorted: number }>(
+    `select count(*) filter (where state = 'sorted') as sorted,
+            count(*) filter (where state = 'sorted' and tap = 'loved') as loved,
+            count(*) filter (where state = 'unsorted') as unsorted
+     from library where owner_email = $1`,
+    [email],
+  );
+  const settings = await pool.query<{ dueling: boolean }>("select dueling from settings where owner_email = $1", [email]);
+  const { sorted, loved, unsorted } = counts.rows[0];
+  return { queue: queue.rows, sorted, loved, total: sorted + unsorted, dueling: settings.rows[0]?.dueling ?? false };
+}
+
+/** Saves whether the owner has moved on to dueling. A first save leaves the minimum rating at its usual 7, a later one never changes it. */
+export async function setDueling(email: string, dueling: boolean): Promise<void> {
+  await getPool().query(
+    `insert into settings (owner_email, dueling) values ($1, $2)
+     on conflict (owner_email) do update set dueling = excluded.dueling`,
+    [email, dueling],
+  );
 }

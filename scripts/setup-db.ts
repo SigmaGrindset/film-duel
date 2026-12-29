@@ -9,7 +9,7 @@ import { readWatched } from "./watched-films";
 /** Creates the login tables and the app's tables. Safe to run again. */
 export async function createTables(): Promise<void> {
   await (await getMigrations(getAuth().options)).runMigrations();
-  await getPool().query(await readFile(new URL("../src/server/schema.sql", import.meta.url), "utf8"));
+  await getPool().query(await readFile("src/server/schema.sql", "utf8"));
 }
 
 /**
