@@ -1,0 +1,90 @@
+import { randomUUID } from "node:crypto";
+import { expect, test as base, type Page } from "@playwright/test";
+import { getPool } from "@/server/db";
+import { saveDetails } from "@/server/films";
+import { setPlace, type Place } from "@/server/library";
+import { filmDetails } from "@/server/tmdb";
+import { readWatched } from "../scripts/watched-films";
+import { loginCookies } from "./login";
+
+/** A small picture, so no test reaches the real image server. */
+const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="342" height="513"><rect width="342" height="513" fill="#456"/></svg>';
+
+/** Fails any test whose page logs an error, unless the test cuts the connection itself. */
+export const test = base.extend<{ allowErrors: boolean; noErrors: void; posters: void }>({
+  allowErrors: [false, { option: true }],
+  // Logging in is limited to a few tries per address, so every test comes from its own.
+  extraHTTPHeaders: async ({}, run) => {
+    const part = () => Math.floor(Math.random() * 254) + 1;
+    await run({ "x-forwarded-for": `10.${part()}.${part()}.${part()}` });
+  },
+  posters: [
+    async ({ context }, run) => {
+      await context.route("https://image.tmdb.org/**", (route) => route.fulfill({ contentType: "image/svg+xml", body: picture }));
+      await run();
+    },
+    { auto: true },
+  ],
+  noErrors: [
+    async ({ page, allowErrors }, run) => {
+      const errors: string[] = [];
+      page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+      page.on("pageerror", (e) => errors.push(String(e)));
+      await run();
+      if (!allowErrors) expect(errors).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+export { expect };
+
+export const owner = () => process.env.OWNER_EMAIL!.toLowerCase();
+
+/**
+ * Starts from a known place: the owner's duels, hidden premises, settings and library are wiped, the 210 films are back
+ * as unsorted, and the given films are in the given places (a film TMDB's fake knows is stored first when it's new).
+ * Then the owner logs in and opens the first page.
+ */
+export async function freshOwner(page: Page, places: Record<number, Place> = {}) {
+  const pool = getPool();
+  const email = owner();
+  for (const table of ["duels", "hidden_premises", "settings", "library"]) await pool.query(`delete from ${table} where owner_email = $1`, [email]);
+  await pool.query(
+    "insert into library (owner_email, film_id, state) select $1, id, 'unsorted' from films where imdb_id = any($2)",
+    [email, readWatched().map((w) => w.imdbId)],
+  );
+  const ids = Object.keys(places).map(Number);
+  const stored = await pool.query<{ id: number }>("select id from films where id = any($1)", [ids]);
+  for (const id of ids.filter((id) => !stored.rows.some((r) => r.id === id))) await saveDetails(await filmDetails(id));
+  for (const id of ids) await setPlace(email, id, places[id]);
+  await page.context().addCookies(await loginCookies(email));
+  await page.goto("/");
+}
+
+/** The films the quick sort shows first, best known first. Made for the 210, whatever state the owner's library is in. */
+export async function firstFilms(count: number): Promise<number[]> {
+  const { rows } = await getPool().query<{ id: number }>(
+    "select id from films where imdb_id = any($1) order by imdb_votes desc nulls last, id limit $2",
+    [readWatched().map((w) => w.imdbId), count],
+  );
+  return rows.map((r) => r.id);
+}
+
+/** A film sorted as "liked", for tests that need some sorted films. */
+export const liked: Place = { state: "sorted", tap: "liked", skipped: false };
+export const unsorted: Place = { state: "unsorted", tap: null, skipped: false };
+
+export async function expectNoSidewaysScroll(page: Page) {
+  const [content, screen] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+  expect(content).toBeLessThanOrEqual(screen);
+}
+
+export async function expectNoScroll(page: Page) {
+  const [content, screen] = await page.evaluate(() => [document.documentElement.scrollHeight, window.innerHeight]);
+  expect(content).toBeLessThanOrEqual(screen);
+}
+
+/** The buttons ignore taps for 250 ms after a new film appears, so a double tap can't sort two. */
+export const afterNewFilm = (page: Page) => page.waitForTimeout(300);
+
+export const uniqueEmail = () => `stranger-${randomUUID().slice(0, 8)}@example.com`;

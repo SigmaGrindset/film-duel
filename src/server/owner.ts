@@ -6,13 +6,16 @@ const verifiedEmail = (session: Session) => (session?.user.emailVerified ? sessi
 // An unset or empty OWNER_EMAIL lets nobody in.
 const isOwner = (email: string) => !!process.env.OWNER_EMAIL && email === process.env.OWNER_EMAIL.toLowerCase();
 
+export type Visitor = { kind: "owner" | "stranger"; email: string } | { kind: "nobody" };
+
 /**
- * The owner's email, for pages, or null for anyone else. Pages can't set cookies, so this leaves the session alone.
- * Renewing it here would stop the next save from renewing the cookie.
+ * Who is looking at a page: the owner, someone logged in who isn't, or nobody. Pages can't set cookies, so this leaves
+ * the session alone. Renewing it here would stop the next save from renewing the cookie.
  */
-export async function ownerEmail(headers: Headers): Promise<string | null> {
+export async function visitor(headers: Headers): Promise<Visitor> {
   const email = verifiedEmail(await getAuth().api.getSession({ headers, query: { disableRefresh: true } }));
-  return email && isOwner(email) ? email : null;
+  if (!email) return { kind: "nobody" };
+  return { kind: isOwner(email) ? "owner" : "stranger", email };
 }
 
 const reply = (status: number, body: unknown) => {
