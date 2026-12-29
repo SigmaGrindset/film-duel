@@ -88,7 +88,7 @@ What the taps mean:
 - Buttons: a large **+ Watchlist**, and smaller **Seen it** and **Not interested**.
 - **Seen it** asks for Meh, Liked, Loved or Skip on the card, then the film joins the duels.
 - **Not interested** hides the film for good. All three can be undone straight away, and hidden films can be restored from Settings.
-- An optional minimum IMDb rating, off by default. When it is on, films without a rating are hidden too.
+- A minimum IMDb rating, 7.0 by default because the owner almost never picks a film below that. Settings can change it or turn it off, for example for a night of bad films with friends. While it is on, films without a rating are hidden too.
 - The order refreshes when the tab is opened or pulled down, not while scrolling.
 
 ### Watchlist
@@ -126,14 +126,20 @@ Choosing pairs:
 
 ### Suggestions
 
-- For each favourite and Liked film, fetch the first two pages of TMDB's recommendations and store them. Refresh them monthly.
-- A candidate's points are the sum over the films that point to it: from 1 for the lowest-ranked favourite up to 3 for the highest (equal scores get equal weight, so before any duels they all count 2), and 0.25 for Liked films that are not favourites.
+Agreed with the owner on 2026-12-29, after they judged two lists of 50 films.
+
+- For each favourite and Liked film, fetch the first two pages of TMDB's recommendations and everything its directors have directed, and store both. Refresh them monthly.
+- A film points to the films TMDB recommends for it, with strength 1, and to its director's other films, with strength 2. With several directors the 2 is split evenly, so a film by one of two directors gets 1. A film can be pointed to both ways.
+- A candidate's points are the sum of strength times weight over the films that point to it. The weight is from 1 for the lowest-ranked favourite up to 3 for the highest (equal scores get equal weight, so before any duels they all count 2), and 0.25 for Liked films that are not favourites.
 - "Matches N favourites" counts favourites only.
-- Multiply the points by an IMDb nudge between 0.8 and 1.2, where 7.0 is neutral. Pull ratings with few votes towards 7.0. No rating is neutral and shows as "No IMDb rating yet". A film with twice the points therefore always stays ahead.
-- Leave out: anything seen (including films not sorted yet), on the watchlist, hidden, unreleased, marked adult, or Balkan.
+- Multiply the points by a rating factor, `1.5 ** (pulled - 7)`. `pulled` is the IMDb rating pulled towards 6.0 as if 25,000 more people had voted 6.0, so a high rating from few votes counts little. No rating counts as 6.0 and shows as "No IMDb rating yet".
+- Multiply by a factor for how well known the film is, `log10(votes / 1000) / 3`, kept between 0.1 and 1. It reaches 1 at a million votes. The owner mostly watches well-known films: 204 of the 210 have over 100,000 votes.
+- Build the list from the top. Each film already in the list by the same director multiplies a film's score by 0.7, so one director cannot fill the list.
+- Leave out: anything seen (including films not sorted yet), on the watchlist, hidden, unreleased, marked adult, shorter than 60 minutes, or Balkan.
 - **Balkan** means the original language is Croatian, Serbian, Bosnian, Montenegrin, Serbo-Croatian, Slovenian, Macedonian, Albanian, Bulgarian, Romanian or Greek. The filming country is ignored, since Hollywood shoots there. It applies to suggestions only: a film the owner searches for by name can still be added **(call)**.
 - Scoring runs on stored data, so new duels change the list without new TMDB requests.
-- TMDB's recommendation lists do not include length or IMDb ID. Those need one request per film, so fetch them only for the top 150 candidates.
+- TMDB's lists do not include length or IMDb ID. Those need one request per film, so fetch them only for the top 200 candidates. To pick those, use the same formula with TMDB's own rating and its vote count times 30, because IMDb's are not known yet. TMDB's rating is used for nothing else and is never shown.
+- How this was tested: part of the watched films rated 7.0 or higher were hidden, and 60 others used as favourites. Of the top 10 suggestions, 78% were hidden films the owner had watched. The first version of the scoring reached 16%.
 - Missing data is fetched when For you is opened, not on every tap. What is already stored shows at once. The very first time, the tab says it is finding films, for some seconds.
 
 ### Premise and spoilers

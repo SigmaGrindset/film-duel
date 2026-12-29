@@ -6,8 +6,11 @@ export type FilmBrief = {
   adult: boolean;
   overview: string;
   posterPath: string | null;
+  tmdbRating: number | null; // TMDB's own average, null when nobody has voted
+  tmdbVotes: number;
 };
-export type FilmDetails = FilmBrief & { imdbId: string | null; runtime: number | null; genres: string[]; directors: string[] };
+export type Director = { id: number; name: string };
+export type FilmDetails = FilmBrief & { imdbId: string | null; runtime: number | null; genres: string[]; directors: Director[] };
 
 /** TMDB could not be reached or kept failing. Callers show "try again later" and keep what they have. */
 export class TmdbDown extends Error {}
@@ -20,6 +23,8 @@ type RawFilm = {
   adult?: boolean;
   overview?: string | null;
   poster_path?: string | null;
+  vote_average?: number | null;
+  vote_count?: number | null;
 };
 
 const TIMEOUT_MS = 10_000;
@@ -67,6 +72,8 @@ function toBrief(raw: RawFilm): FilmBrief {
     adult: raw.adult ?? false,
     overview: raw.overview ?? "",
     posterPath: raw.poster_path || null,
+    tmdbRating: raw.vote_count ? (raw.vote_average ?? null) : null,
+    tmdbVotes: raw.vote_count ?? 0,
   };
 }
 
@@ -80,14 +87,14 @@ export async function filmDetails(id: number): Promise<FilmDetails> {
     imdb_id?: string | null;
     runtime?: number | null;
     genres?: { name: string }[];
-    credits?: { crew?: { job: string; name: string }[] };
+    credits?: { crew?: { id: number; job: string; name: string }[] };
   }>(`/movie/${id}`, { append_to_response: "credits" });
   return {
     ...toBrief(raw),
     imdbId: raw.imdb_id || null,
     runtime: raw.runtime || null,
     genres: (raw.genres ?? []).map((g) => g.name),
-    directors: (raw.credits?.crew ?? []).filter((c) => c.job === "Director").map((c) => c.name),
+    directors: (raw.credits?.crew ?? []).filter((c) => c.job === "Director").map((c) => ({ id: c.id, name: c.name })),
   };
 }
 
@@ -102,6 +109,19 @@ export async function recommendations(id: number): Promise<FilmBrief[]> {
       seen.add(raw.id);
       films.push(toBrief(raw));
     }
+  }
+  return films;
+}
+
+/** Every film the person directed. TMDB lists a film once per credit, so repeats are dropped. */
+export async function directedBy(directorId: number): Promise<FilmBrief[]> {
+  const { crew } = await getJson<{ crew: (RawFilm & { job: string })[] }>(`/person/${directorId}/movie_credits`);
+  const seen = new Set<number>();
+  const films: FilmBrief[] = [];
+  for (const raw of crew) {
+    if (raw.job !== "Director" || seen.has(raw.id)) continue;
+    seen.add(raw.id);
+    films.push(toBrief(raw));
   }
   return films;
 }

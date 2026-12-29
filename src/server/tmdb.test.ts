@@ -2,13 +2,27 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fake } from "../../scripts/fake-services";
-import { filmDetails, findByImdbId, inBatches, recommendations, searchFilms, TmdbDown } from "./tmdb";
+import { directedBy, filmDetails, findByImdbId, inBatches, recommendations, searchFilms, TmdbDown } from "./tmdb";
 
 beforeEach(() => fake({}));
 
 test("details include the IMDb ID, length and directors only", async () => {
   const film = await filmDetails(1);
-  expect(film).toMatchObject({ id: 1, title: "Film 1", imdbId: "tt0000001", runtime: 101, directors: ["Director 1"] });
+  expect(film).toMatchObject({ id: 1, title: "Film 1", imdbId: "tt0000001", runtime: 101, directors: [{ id: 501, name: "Director 1" }] });
+});
+
+test("TMDB's own rating and votes come with every film", async () => {
+  expect(await filmDetails(1)).toMatchObject({ tmdbRating: 7.1, tmdbVotes: 1001 });
+  expect((await recommendations(1))[0]).toMatchObject({ tmdbRating: expect.any(Number), tmdbVotes: expect.any(Number) });
+  expect(await filmDetails(9001)).toMatchObject({ tmdbRating: null, tmdbVotes: 0 });
+});
+
+test("a director's films are the Director credits only, without repeats", async () => {
+  const ids = (await directedBy(501)).map((f) => f.id);
+  const expected = Array.from({ length: 200 }, (_, i) => i + 1).filter((n) => n % 9 === 1);
+  expect(ids).toEqual(expected);
+  expect(ids).not.toContain(8888);
+  expect((await directedBy(501))[0]).toMatchObject({ id: 1, title: "Film 1", tmdbVotes: 1001 });
 });
 
 test("a film with almost no data still loads", async () => {

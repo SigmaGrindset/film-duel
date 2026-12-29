@@ -52,8 +52,12 @@ function brief(n: number) {
   const special = { 9001: { poster_path: null, overview: "" }, 9002: { original_language: "hr" },
     9003: { release_date: "2099-01-01" }, 9004: { overview: "A quiet town hides a shocking twist. A man arrives." } }[n];
   return { id: n, title: `Film ${n}`, release_date: "2000-01-01", original_language: "en", adult: false,
-    overview: `The story of film ${n}.`, poster_path: `/poster${n}.jpg`, ...special };
+    overview: `The story of film ${n}.`, poster_path: `/poster${n}.jpg`, ...tmdbVotes(n), ...special };
 }
+
+/** TMDB's own numbers: the same rating as IMDb's, 1000 + n votes. Film 9001 has no votes. */
+const tmdbVotes = (n: number) => (n === 9001 ? { vote_average: 0, vote_count: 0 } : { vote_average: rating(n), vote_count: 1000 + n });
+const rating = (n: number) => 5 + ((n * 21) % 50) / 10;
 
 function recommended(n: number): number[] {
   if (n === 9001) return [];
@@ -91,7 +95,15 @@ function tmdb(url: URL, send: (status: number, body: unknown) => void) {
     const bare = n === 9001;
     return send(200, { ...brief(n), imdb_id: bare ? null : imdbId(n), runtime: bare ? 0 : 100 + (n % 60),
       genres: [{ id: 18, name: "Drama" }],
-      credits: { crew: [{ job: "Writer", name: "Writer" }, { job: "Director", name: `Director ${n % 9}` }] } });
+      credits: { crew: [{ id: 1, job: "Writer", name: "Writer" }, { id: 500 + (n % 9), job: "Director", name: `Director ${n % 9}` }] } });
+  }
+  const credits = path.match(/^\/person\/(\d+)\/movie_credits$/);
+  if (credits) {
+    const p = Number(credits[1]);
+    const films = Array.from({ length: 200 }, (_, i) => i + 1).filter((n) => 500 + (n % 9) === p);
+    // A crew entry with another job and a repeated Director entry, so the filtering is really tested.
+    const crew = [...films.map((n) => ({ ...brief(n), job: "Director" })), { ...brief(8888), job: "Producer" }];
+    return send(200, { id: p, crew: films.length ? [...crew, { ...brief(films[0]), job: "Director" }] : [] });
   }
   send(404, {});
 }
@@ -102,6 +114,6 @@ function ratingsFile(bad?: boolean): string {
   const csv = readFileSync(new URL("../data/watched-films.csv", import.meta.url), "utf8");
   for (const m of csv.matchAll(/,(tt\d+)\s*$/gm)) numbers.add(filmNumber(m[1]));
   const lines = [bad ? "id\trating" : "tconst\taverageRating\tnumVotes"];
-  for (const n of numbers) lines.push(`${imdbId(n)}\t${5 + ((n * 21) % 50) / 10}\t${10000 + n}`);
+  for (const n of numbers) lines.push(`${imdbId(n)}\t${rating(n)}\t${10000 + n}`);
   return lines.join("\n") + "\n";
 }
