@@ -153,7 +153,7 @@ Choosing pairs:
 
 ### First films
 
-[The film list](2026-12-29-watched-films.csv) holds all 210 films with their IMDb IDs, checked against IMDb's data. Look them up in TMDB by IMDb ID, not by title. *Obsession* is the 2025 horror film, confirmed by the owner. Setup must report any film TMDB cannot find. Running it twice must not add duplicates, reset answers, or bring back films the owner took out.
+[The film list](../../../data/watched-films.csv) holds all 210 films with their IMDb IDs, checked against IMDb's data. Look them up in TMDB by IMDb ID, not by title. *Obsession* is the 2025 horror film, confirmed by the owner. Setup must report any film TMDB cannot find. Running it twice must not add duplicates, reset answers, or bring back films the owner took out.
 
 ### Login and data
 

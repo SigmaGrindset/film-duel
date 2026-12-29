@@ -1,0 +1,107 @@
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { gzipSync } from "node:zlib";
+
+type Control = { down?: boolean; missing?: string[]; badRatings?: boolean };
+
+let control: Control = {};
+let tmdbRequests = 0;
+
+/** Tests in other processes change what the fake does, and `fake({})` puts it back. */
+export async function fake(next: Control): Promise<void> {
+  const origin = new URL(process.env.TMDB_URL!).origin;
+  const res = await fetch(`${origin}/control`, { method: "PUT", body: JSON.stringify(next) });
+  if (!res.ok) throw new Error(`The fake services refused the control change: ${res.status}`);
+}
+
+/** Stands in for TMDB and for IMDb's ratings file, so tests never reach the real ones. */
+export async function startFakeServices(port: number): Promise<{ stop(): Promise<void> }> {
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url!, "http://fake");
+    const send = (status: number, body: unknown) => {
+      res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+    };
+    if (url.pathname === "/control" && req.method === "PUT") {
+      let text = "";
+      for await (const chunk of req) text += chunk;
+      control = JSON.parse(text || "{}");
+      tmdbRequests = 0;
+      return send(200, {});
+    }
+    if (url.pathname === "/count") return send(200, { count: tmdbRequests });
+    if (url.pathname === "/ratings.gz") {
+      res.writeHead(200).end(gzipSync(ratingsFile(control.badRatings)));
+      return;
+    }
+    if (url.pathname.startsWith("/3/")) {
+      tmdbRequests++;
+      if (control.down) return send(500, { status_message: "down" });
+      return tmdb(url, send);
+    }
+    send(404, {});
+  });
+  await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
+  return { stop: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+}
+
+const imdbId = (n: number) => `tt${String(n).padStart(7, "0")}`;
+const filmNumber = (id: string) => Number(id.slice(2));
+const isMissing = (n: number) => imdbId(n) === "tt9999999" || !!control.missing?.some((m) => m === imdbId(n) || m === String(n));
+
+function brief(n: number) {
+  const special = { 9001: { poster_path: null, overview: "" }, 9002: { original_language: "hr" },
+    9003: { release_date: "2099-01-01" }, 9004: { overview: "A quiet town hides a shocking twist. A man arrives." } }[n];
+  return { id: n, title: `Film ${n}`, release_date: "2000-01-01", original_language: "en", adult: false,
+    overview: `The story of film ${n}.`, poster_path: `/poster${n}.jpg`, ...special };
+}
+
+function recommended(n: number): number[] {
+  if (n === 9001) return [];
+  const ids: number[] = [];
+  for (let i = (n % 50) + 1; i <= (n % 50) + 40; i++) if (i !== n) ids.push(i);
+  return n === 2 ? [...ids, 9001, 9002, 9003, 9004] : ids;
+}
+
+function tmdb(url: URL, send: (status: number, body: unknown) => void) {
+  const path = url.pathname.slice(2);
+  const find = path.match(/^\/find\/(tt\d+)$/);
+  if (find) {
+    const n = filmNumber(find[1]);
+    return send(200, { movie_results: isMissing(n) ? [] : [{ id: n }] });
+  }
+  if (path === "/search/movie") {
+    const wanted = url.searchParams.get("query")?.match(/^Film (\d+)$/);
+    const ids = wanted ? [Number(wanted[1])] : [1, 2, 3, 4, 5];
+    return send(200, { page: 1, results: ids.map(brief), total_pages: 1 });
+  }
+  const recs = path.match(/^\/movie\/(\d+)\/recommendations$/);
+  if (recs) {
+    const n = Number(recs[1]);
+    if (isMissing(n)) return send(404, {});
+    const ids = recommended(n);
+    // The last film of page 1 shows up again at the start of page 2, as TMDB sometimes does.
+    const page = Number(url.searchParams.get("page") ?? 1);
+    const results = page === 1 ? ids.slice(0, 20) : page === 2 ? ids.slice(19) : [];
+    return send(200, { page, results: results.map(brief), total_pages: ids.length ? 2 : 0 });
+  }
+  const details = path.match(/^\/movie\/(\d+)$/);
+  if (details) {
+    const n = Number(details[1]);
+    if (isMissing(n)) return send(404, {});
+    const bare = n === 9001;
+    return send(200, { ...brief(n), imdb_id: bare ? null : imdbId(n), runtime: bare ? 0 : 100 + (n % 60),
+      genres: [{ id: 18, name: "Drama" }],
+      credits: { crew: [{ job: "Writer", name: "Writer" }, { job: "Director", name: `Director ${n % 9}` }] } });
+  }
+  send(404, {});
+}
+
+/** Films 1 to 200 and every film in the watched list. */
+function ratingsFile(bad?: boolean): string {
+  const numbers = new Set<number>(Array.from({ length: 200 }, (_, i) => i + 1));
+  const csv = readFileSync(new URL("../data/watched-films.csv", import.meta.url), "utf8");
+  for (const m of csv.matchAll(/,(tt\d+)\s*$/gm)) numbers.add(filmNumber(m[1]));
+  const lines = [bad ? "id\trating" : "tconst\taverageRating\tnumVotes"];
+  for (const n of numbers) lines.push(`${imdbId(n)}\t${5 + ((n * 21) % 50) / 10}\t${10000 + n}`);
+  return lines.join("\n") + "\n";
+}
