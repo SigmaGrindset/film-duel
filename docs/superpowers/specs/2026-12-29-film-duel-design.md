@@ -2,6 +2,8 @@
 
 A personal film app for one person, used mostly on an Android phone. It learns the owner's taste from quick duels between films they have seen, and turns all their favourites into one list of films to watch next.
 
+Status: approved by the owner on 2026-12-29. The owner asked the writer to do the final review, and the fixes from it are included.
+
 Items marked **(call)** were decided by the writer, not the owner. The owner can overrule any of them.
 
 ## Why
@@ -41,6 +43,7 @@ They want something they will use often. That makes speed and low effort matter 
 - **IMDb** supplies ratings only, from its free daily file `title.ratings.tsv.gz` (about 9 MB) at `datasets.imdbws.com`. It is for personal, non-commercial use. The app is not public, stores only the ratings of films it knows, and never scrapes IMDb.
 - **Vercel's free plan** allows scheduled jobs once a day and up to 300 seconds per function.
 - **Neon's free plan** gives 1 GB of storage and sleeps when idle.
+- Posters load straight from TMDB's image server. Vercel's image processing has a free limit and is not needed.
 - The API key, login secrets and the owner's email address live in environment settings, never in the repository or in browser code.
 
 ## Approaches considered
@@ -57,7 +60,7 @@ Four tabs at the bottom: **Duel**, **For you**, **Watchlist**, **My films**. The
 
 It takes the place of Duel until all 210 films are sorted or the owner chooses to start dueling.
 
-- One film at a time: poster, title, year. Buttons: **Meh**, **Liked**, **Loved**, and a small **Skip**. Undo goes back one film.
+- One film at a time, best known first **(call)**: poster, title, year. Buttons: **Meh**, **Liked**, **Loved**, and a small **Skip**. Undo goes back one film.
 - The IMDb rating is hidden here and in duels, so it does not sway the answer.
 - Shows progress ("43/210") and a running count ("Loved: 34, aim for about 50"). The aim is advice, not a limit.
 - Can be left and resumed at any point. Skipped films wait in My films as "Unsorted" and stay out of duels.
@@ -100,7 +103,7 @@ What the taps mean:
   - **Don't rank it:** still counts as seen, so it is never suggested. It leaves the ranking and duels, and its past duels are ignored. It can be restored from Settings.
   - **I haven't seen it:** no longer counts as seen, its past duels are ignored, and it may be suggested again.
 - **Taste (call):** the genres, decades and directors the owner ranks above their own average, in plain sentences such as "You rank Denis Villeneuve's films well above your average (5 films)". Only groups with at least 3 sorted films count. In version one it is for reading. Suggestions learn from the ranking itself.
-- **Unsorted:** skipped films, ready to sort.
+- **Unsorted:** films that were skipped or not reached yet, ready to sort, with a button to continue the quick sort.
 
 ### Settings
 
@@ -113,7 +116,7 @@ Hidden and unranked films (both can be restored), the minimum rating, log out, a
 - Every film starts with a score from its tap: Loved 1600, Liked 1400, Meh 1200.
 - Each duel changes both scores using the standard Elo method, with larger changes for a film's first 10 duels. **Can't decide** counts as a draw **(call)**.
 - Every duel is kept. Scores are recalculated from the taps and duel history, so undo and changed taps always give a correct result.
-- **A favourite** is any film scoring 1500 or more. A Liked film can climb in and a Loved film can drop out.
+- **A favourite** is any Loved film, unless it scores below the middle Liked film, plus any Liked film that scores above the middle Loved film. A fixed score would not work: Loved films mostly duel each other, so good films would drop out just for losing to better ones.
 
 Choosing pairs:
 
@@ -124,12 +127,14 @@ Choosing pairs:
 ### Suggestions
 
 - For each favourite and Liked film, fetch the first two pages of TMDB's recommendations and store them. Refresh them monthly.
-- A candidate's points are the sum over the films that point to it: from 1 for the lowest-ranked favourite up to 3 for the highest, and 0.25 for Liked films that are not favourites.
+- A candidate's points are the sum over the films that point to it: from 1 for the lowest-ranked favourite up to 3 for the highest (equal scores get equal weight, so before any duels they all count 2), and 0.25 for Liked films that are not favourites.
 - "Matches N favourites" counts favourites only.
 - Multiply the points by an IMDb nudge between 0.8 and 1.2, where 7.0 is neutral. Pull ratings with few votes towards 7.0. No rating is neutral and shows as "No IMDb rating yet". A film with twice the points therefore always stays ahead.
-- Leave out: anything seen (including Unsorted), on the watchlist, hidden, unreleased, marked adult, or Balkan.
+- Leave out: anything seen (including films not sorted yet), on the watchlist, hidden, unreleased, marked adult, or Balkan.
 - **Balkan** means the original language is Croatian, Serbian, Bosnian, Montenegrin, Serbo-Croatian, Slovenian, Macedonian, Albanian, Bulgarian, Romanian or Greek. The filming country is ignored, since Hollywood shoots there. It applies to suggestions only: a film the owner searches for by name can still be added **(call)**.
 - Scoring runs on stored data, so new duels change the list without new TMDB requests.
+- TMDB's recommendation lists do not include length or IMDb ID. Those need one request per film, so fetch them only for the top 150 candidates.
+- Missing data is fetched when For you is opened, not on every tap. What is already stored shows at once. The very first time, the tab says it is finding films, for some seconds.
 
 ### Premise and spoilers
 
@@ -143,6 +148,7 @@ Choosing pairs:
 
 - TMDB gives each film's IMDb ID. A daily job reads the ratings file as a stream and updates only the films the app knows.
 - The same job runs right after new films are stored, so a new film gets its rating within seconds, not the next day.
+- The daily job also refetches TMDB data older than 90 days, a part each day, so nothing gets stale or is kept too long.
 - If the download fails, keep the old ratings and try again the next day.
 
 ### First films
@@ -152,7 +158,7 @@ Choosing pairs:
 ### Login and data
 
 - Google login through Better Auth, open only to the owner's address, as in the owner's tracker project (`D:\Antonio\dnd\tracker`). Stay logged in for 90 days after last use.
-- Every page and request needs the login, except the login itself and the daily job, which uses its own secret.
+- Every page and request needs the login, except the login itself. The daily job has no public address: only Vercel's scheduler can start it.
 - Taps, duels, watchlist and hidden films belong to a user. Film data is shared. This leaves room for friends later.
 
 ### When something fails
@@ -163,7 +169,7 @@ Choosing pairs:
 
 ## Build order
 
-1. **Test suggestion quality first.** With a TMDB key and a stand-in set of loved films from the list, print the top 50 suggestions and show them to the owner. If they are poor, adjust the scoring before building screens.
+1. **Test suggestion quality first.** With a TMDB key and about 10 favourites named by the owner (or, without them, the listed films rated 8.0 or higher on IMDb), print the top 50 suggestions and show them to the owner. If they are poor, adjust the scoring before building screens.
 2. Login, database and the 210 films.
 3. Quick sort, duels and ranking.
 4. Suggestions, IMDb ratings and premises.
@@ -175,8 +181,7 @@ Show the owner the first working screens before polishing the look.
 ## Needed from the owner
 
 - A free TMDB account and API key, before step 1.
-- A Google login client for this app, before step 2.
-- Free Neon and Vercel projects, before step 6.
+- A Google login client, and free Neon and Vercel projects, before step 6. Until then the app runs on this computer with a throwaway database and a test login.
 
 ## How to tell it works
 
