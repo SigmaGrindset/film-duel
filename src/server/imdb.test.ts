@@ -1,7 +1,7 @@
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fake } from "../../scripts/fake-services";
 import { readRatings } from "./imdb";
 
@@ -61,4 +61,20 @@ test("a connection that stalls is given up on", async () => {
   }, async () => {
     await expect(readRatings(new Set(["tt0000001"]), 200)).rejects.toThrow();
   });
+});
+
+// These tests replace fetch, so they never reach the real service.
+const savedUrl = process.env.IMDB_RATINGS_URL;
+afterEach(() => {
+  vi.restoreAllMocks();
+  if (savedUrl === undefined) delete process.env.IMDB_RATINGS_URL;
+  else process.env.IMDB_RATINGS_URL = savedUrl;
+});
+
+test.each([["unset", undefined], ["empty", ""]])("with the ratings address %s, the real IMDb address is used", async (_name, value) => {
+  if (value === undefined) delete process.env.IMDB_RATINGS_URL;
+  else process.env.IMDB_RATINGS_URL = value;
+  const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("nope", { status: 500 }));
+  await expect(readRatings(new Set(["tt0000001"]))).rejects.toThrow();
+  expect(String(spy.mock.calls[0][0])).toBe("https://datasets.imdbws.com/title.ratings.tsv.gz");
 });

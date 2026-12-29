@@ -26,7 +26,7 @@ const TIMEOUT_MS = 10_000;
 const RETRIES_ON_LIMIT = 3;
 
 async function get(path: string, params: Record<string, string> = {}): Promise<Response> {
-  const url = new URL(process.env.TMDB_URL! + path);
+  const url = new URL((process.env.TMDB_URL || "https://api.themoviedb.org/3") + path);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
   for (let attempt = 0; ; attempt++) {
     let res: Response;

@@ -17,7 +17,7 @@ export async function readRatings(imdbIds: Set<string>, idleMs = 30_000): Promis
   };
   alive();
   try {
-    const res = await fetch(process.env.IMDB_RATINGS_URL!, { signal: stop.signal });
+    const res = await fetch(process.env.IMDB_RATINGS_URL || "https://datasets.imdbws.com/title.ratings.tsv.gz", { signal: stop.signal });
     if (!res.ok || !res.body) throw new Error(`IMDb ratings file answered ${res.status}`);
     const source = Readable.fromWeb(res.body as never);
     source.on("data", alive);

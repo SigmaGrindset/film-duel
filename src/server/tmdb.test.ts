@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fake } from "../../scripts/fake-services";
 import { filmDetails, findByImdbId, inBatches, recommendations, searchFilms, TmdbDown } from "./tmdb";
 
@@ -95,4 +95,21 @@ test("a refused connection gives TmdbDown", async () => {
   } finally {
     process.env.TMDB_URL = before;
   }
+});
+
+// These tests replace fetch, so they never reach the real service.
+const savedUrl = process.env.TMDB_URL;
+afterEach(() => {
+  vi.restoreAllMocks();
+  if (savedUrl === undefined) delete process.env.TMDB_URL;
+  else process.env.TMDB_URL = savedUrl;
+});
+
+test.each([["unset", undefined], ["empty", ""]])("with the TMDB address %s, the real TMDB address is used", async (_name, value) => {
+  if (value === undefined) delete process.env.TMDB_URL;
+  else process.env.TMDB_URL = value;
+  const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ movie_results: [] })));
+  await findByImdbId("tt0000001");
+  const asked = new URL(String(spy.mock.calls[0][0]));
+  expect(asked.origin + asked.pathname).toBe("https://api.themoviedb.org/3/find/tt0000001");
 });
