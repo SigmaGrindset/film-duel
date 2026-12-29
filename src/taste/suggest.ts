@@ -139,7 +139,10 @@ function scoreAll(input: Omit<SuggestInput, "minRating">, keep: (c: Candidate) =
 
 /** The ids of the best `count` films by TMDB's own numbers, to look up in full before the real scoring. */
 export function shortlist(input: Omit<SuggestInput, "minRating">, count: number): number[] {
-  const tmdbFactors = (c: Candidate) => ratingFactor(c.tmdbRating, c.tmdbVotes) * knownFactor(c.tmdbVotes * TMDB_VOTE_SCALE);
+  const tmdbFactors = (c: Candidate) => {
+    const votes = c.tmdbVotes * TMDB_VOTE_SCALE;
+    return ratingFactor(c.tmdbRating, votes) * knownFactor(votes);
+  };
   return scoreAll(input, () => true, tmdbFactors)
     .slice(0, count)
     .map((s) => s.id);

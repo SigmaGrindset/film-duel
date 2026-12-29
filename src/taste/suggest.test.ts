@@ -176,6 +176,14 @@ test("the shortlist uses TMDB's own numbers and ignores missing IMDb ones", () =
   expect(pick({ candidates, pointers }, 3)).toEqual([11, 10, 12]);
 });
 
+test("the shortlist scales the votes for the rating factor as well as the known factor", () => {
+  // 10: rating 6.0, 3,000 votes (90,000 scaled): 0.667 * 0.651 = 0.434 either way.
+  // 11: rating 8.5, 1,000 votes (30,000 scaled): scaled 1.159 * 0.492 = 0.571, but with raw votes 0.693 * 0.492 = 0.341.
+  const candidates = [cand(10, { tmdbRating: 6, tmdbVotes: 3_000 }), cand(11, { tmdbRating: 8.5, tmdbVotes: 1_000 })];
+  const pointers = [10, 11].map((to) => point(1, to));
+  expect(pick({ candidates, pointers }, 1)).toEqual([11]);
+});
+
 test("the shortlist has no minimum rating and no director rule, and keeps unknown lengths", () => {
   const candidates = [cand(10, { tmdbRating: 3, tmdbVotes: 50_000, directors: [7], runtime: null }), cand(11, { tmdbRating: 3, tmdbVotes: 50_000, directors: [7], runtime: 0 })];
   expect(pick({ candidates, pointers: [point(1, 10), point(1, 11)] })).toEqual([10, 11]);
