@@ -62,7 +62,7 @@ It takes the place of Duel until all 210 films are sorted or the owner chooses t
 
 - One film at a time, best known first **(call)**: poster, title, year. Buttons: **Meh**, **Liked**, **Loved**, and a small **Skip**. Undo goes back one film.
 - The IMDb rating is hidden here and in duels, so it does not sway the answer.
-- Shows progress ("43/210") and a running count ("Loved: 34, aim for about 50"). The aim is advice, not a limit.
+- Shows progress ("43/210") and a running count ("Loved: 34"). There is no target number: the owner finds it hard to separate favourites from films they really love, so Loved is for all of those, and duels find the top ones.
 - Can be left and resumed at any point. Skipped films wait in My films as "Unsorted" and stay out of duels.
 - Dueling unlocks at 10 sorted films, and suggestions at 5 loved films **(call)**.
 
@@ -169,7 +169,7 @@ Choosing pairs:
 
 ## Build order
 
-1. **Test suggestion quality first.** With a TMDB key and about 10 favourites named by the owner (or, without them, the listed films rated 8.0 or higher on IMDb), print the top 50 suggestions and show them to the owner. If they are poor, adjust the scoring before building screens.
+1. **Test suggestion quality first.** With a TMDB key and the favourites named by the owner (or, without them, the listed films rated 8.0 or higher on IMDb), print the top 50 suggestions and show them to the owner. If they are poor, adjust the scoring before building screens.
 2. Login, database and the 210 films.
 3. Quick sort, duels and ranking.
 4. Suggestions, IMDb ratings and premises.
