@@ -60,7 +60,7 @@ On every screen:
 
 - The page is never wider than 720 pixels, and several films fit on one screen.
 - An answered film leaves the list, and the next film's buttons are exactly where the pressed ones were, so nobody has to scroll or aim again.
-- What just happened, with **Undo**, is said in the top row for 8 seconds, never inside the list. Undo can be pressed again for the film before it.
+- What just happened, with **Undo**, is said in the top row, never inside the list: for 8 seconds on a phone, where it covers the title, and until the next answer on a computer. Undo can be pressed again for the film before it.
 - Where the IMDb rating shows, it is a link to the film's IMDb page. Unsorted films have the link without the rating.
 - Dark at first, with a switch to light in the top row. Settings also has "Same as device". The choice is kept on each device.
 

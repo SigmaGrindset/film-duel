@@ -7,6 +7,7 @@ import { MIN_RATING_CHOICES } from "@/taste/suggest";
 import { Frame } from "./Frame";
 import { bringBack } from "./in-place";
 import { NoteBar, useNotes } from "./NoteBar";
+import { createQuiet } from "./quiet";
 import { RestoreRow } from "./RestoreRow";
 import { ThemeChoice } from "./Theme";
 import { useLeaving } from "./use-leaving";
@@ -24,6 +25,12 @@ export function Settings() {
   const watch = (list: List) =>
     view[list].map((i) => ({ key: `${list} ${i.card.id}`, title: i.card.title, gone: i.gone, notSaved: i.notSaved, canUndo: true }));
   const note = useNotes([...watch("hidden"), ...watch("unranked")], view.generation);
+  const [quiet] = useState(createQuiet);
+  /** The next film's Restore is then under the finger. */
+  const restore = (act: (id: number) => void, id: number) => {
+    quiet.start();
+    act(id);
+  };
   const undo = (key: string) => {
     const [from, id] = key.split(" ");
     bringBack(page, Number(id), () => (from === "hidden" ? view.undoHidden : view.undoUnranked)(Number(id)));
@@ -88,7 +95,7 @@ export function Settings() {
             "Hidden films",
             "No hidden films",
             hidden.map((i) => (
-              <RestoreRow key={i.card.id} card={i.card} notSaved={i.notSaved} onRestore={() => view.restoreHidden(i.card.id)} />
+              <RestoreRow key={i.card.id} card={i.card} notSaved={i.notSaved} onRestore={() => restore(view.restoreHidden, i.card.id)} />
             )),
           )}
           {part(
@@ -96,7 +103,7 @@ export function Settings() {
             "Films you don't rank",
             "You rank every film you've sorted",
             unranked.map((i) => (
-              <RestoreRow key={i.card.id} card={i.card} notSaved={i.notSaved} onRestore={() => view.restoreUnranked(i.card.id)} />
+              <RestoreRow key={i.card.id} card={i.card} notSaved={i.notSaved} onRestore={() => restore(view.restoreUnranked, i.card.id)} />
             )),
           )}
         </section>
@@ -106,7 +113,7 @@ export function Settings() {
 
   return (
     <Frame settings left={<h1>Settings</h1>} note={<NoteBar note={loading ? null : note} onUndo={undo} />} right={view.offline ? <span className="offline" role="status">Offline</span> : undefined}>
-      <div ref={setPage} className="feed settings">
+      <div ref={setPage} className="feed settings" onClickCapture={quiet.stop}>
         <ThemeChoice />
         {top}
         <section className="part">

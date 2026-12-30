@@ -269,7 +269,7 @@ describe("the minimum rating", () => {
 });
 
 describe("restoring films", () => {
-  test("a hidden film shows its slim row at once and is saved with place none; Undo hides it again", async () => {
+  test("a restored film is gone at once and saved with place none; Undo hides it again", async () => {
     const { store, queue } = await opened();
     saves = "hold";
     store.restoreHidden(1);
@@ -302,7 +302,7 @@ describe("restoring films", () => {
     expect(unranked.find((f) => f.id === 3)!.tap).toBe("loved");
   });
 
-  test("slim rows stay when the saves are done, in their place", async () => {
+  test("films that are gone stay in the items when the saves are done, in their place", async () => {
     const { store, queue } = await opened();
     store.restoreHidden(1);
     await settled(queue);
@@ -324,7 +324,7 @@ describe("restoring films", () => {
     expect(hiddenItem(store, 2)).toMatchObject({ gone: null, notSaved: true });
   });
 
-  test("a failed Undo puts the slim row back", async () => {
+  test("a failed Undo makes the film gone again", async () => {
     const { store, queue } = await opened();
     store.restoreHidden(1);
     await settled(queue);

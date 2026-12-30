@@ -10,6 +10,7 @@ import { AddLink } from "./AddLink";
 import { Frame } from "./Frame";
 import { bringBack } from "./in-place";
 import { NoteBar, useNotes } from "./NoteBar";
+import { createQuiet } from "./quiet";
 import { RankRow } from "./RankRow";
 import { Taste } from "./Taste";
 import { UnsortedRow } from "./UnsortedRow";
@@ -42,6 +43,13 @@ export function MyFilms() {
     list?.scrollTo(0, 0);
   }, [list, view.generation]);
 
+  const [quiet] = useState(createQuiet);
+  /** Closes the row for an answer. What was below it is then under the finger, so a double tap must not reach that. */
+  const closeFor = (act: () => void) => () => {
+    quiet.start();
+    setOpen(null);
+    act();
+  };
   const toggle = (id: number) => setOpen(open?.id === id ? null : { id, asking: false, generation: view.generation });
   const choosePart = (next: Part) => {
     setOpen(null);
@@ -104,14 +112,8 @@ export function MyFilms() {
                 item={item}
                 open={open?.id === item.card.id}
                 onToggle={() => toggle(item.card.id)}
-                onAnswer={(tap) => {
-                  setOpen(null);
-                  view.sortUnsorted(item.card.id, tap);
-                }}
-                onRemove={() => {
-                  setOpen(null);
-                  view.removeUnsorted(item.card.id);
-                }}
+                onAnswer={(tap) => closeFor(() => view.sortUnsorted(item.card.id, tap))()}
+                onRemove={closeFor(() => view.removeUnsorted(item.card.id))}
               />
             ))}
           </ul>
@@ -135,20 +137,11 @@ export function MyFilms() {
                 open={open?.id === id}
                 asking={open?.id === id && open.asking}
                 onToggle={() => toggle(id)}
-                onAnswer={(tap) => {
-                  setOpen(null);
-                  view.answer(id, tap);
-                }}
-                onUnrank={() => {
-                  setOpen(null);
-                  view.unrank(id);
-                }}
+                onAnswer={(tap) => closeFor(() => view.answer(id, tap))()}
+                onUnrank={closeFor(() => view.unrank(id))}
                 onAsk={() => setOpen({ id, asking: true, generation: view.generation })}
                 onCancel={() => setOpen({ id, asking: false, generation: view.generation })}
-                onRemove={() => {
-                  setOpen(null);
-                  view.remove(id);
-                }}
+                onRemove={closeFor(() => view.remove(id))}
               />
             );
           })}
@@ -179,7 +172,7 @@ export function MyFilms() {
         </div>
         {view.offline && <span className="offline" role="status">Offline</span>}
       </div>
-      {loading ? page : <div ref={setList} className="feed mine">{page}</div>}
+      {loading ? page : <div ref={setList} className="feed mine" onClickCapture={quiet.stop}>{page}</div>}
     </Frame>
   );
 }

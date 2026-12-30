@@ -141,6 +141,34 @@ test("the next film's buttons are where the pressed ones were, and the last film
   await expect(note(page)).toContainText("Film 1 is back");
 });
 
+test("at the end of the list the next film's buttons are still in the same place, and after the last film nothing is under the finger", async ({ page }) => {
+  await onWatchlist(page, [1, 2, 3, 4]);
+  await page.goto("/watchlist");
+  await expect(articles(page)).toHaveCount(4);
+  const list = page.locator(".feed");
+  await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const remove = (id: number) => button(card(page, `Film ${id}`), "Remove");
+  // The list is newest first, so Film 2 is the last but one. It is pressed where it is, as a finger would.
+  const box = (await remove(2).boundingBox())!;
+  const press = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await press();
+  await expect(card(page, "Film 2")).toHaveCount(0);
+  expect((await remove(1).boundingBox())!.y).toBeCloseTo(box.y, 0);
+  await afterNewFilm(page);
+  await press();
+  await expect(card(page, "Film 1")).toHaveCount(0);
+  await afterNewFilm(page);
+  // Pressed once more: there is no film there now.
+  await press();
+  await page.waitForTimeout(300);
+  expect(await titles(page)).toEqual(["Film 4", "Film 3"]);
+  // Back at the top the list ends where its films end.
+  await list.evaluate((el) => el.scrollTo(0, 0));
+  await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(80);
+  await undo(page).click();
+  await expect(card(page, "Film 1")).toBeInViewport();
+});
+
 test("a film added in For you is on the watchlist when that tab is tapped right after", async ({ page }) => {
   await lovedFilms(page);
   await expect(articles(page).first()).toBeVisible();

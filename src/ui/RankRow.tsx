@@ -21,7 +21,7 @@ type Props = {
   onRemove(): void;
 };
 
-/** One film in the ranking: a compact row that opens its options in place. The button lies over the whole row, and only the IMDb link is above it, at the end of the row, away from where a thumb lands. */
+/** One film in the ranking: a compact row that opens its options in place. The button lies over the whole row, and only the IMDb link is above it, at the end of the row, so a tap in the middle opens the row. */
 export function RankRow({ item, number, open, asking, onToggle, onAnswer, onUnrank, onAsk, onCancel, onRemove }: Props) {
   const { card, tap, notSaved } = item;
   return (

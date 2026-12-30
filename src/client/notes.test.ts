@@ -44,6 +44,12 @@ test("a film that came back because its save failed says so, without Undo", () =
   expect(notes.gone).toEqual([]);
 });
 
+test("a film that left again because its Undo failed says so, and Undo can be tried again", () => {
+  const notes = after([film("1")], [gone("1")], [film("1")], [gone("1", { notSaved: true })]);
+  expect(notes.note).toMatchObject({ kind: "failed", text: "Couldn't undo that. Film 1 left", undo: "1" });
+  expect(notes.gone.map((g) => g.key)).toEqual(["1"]);
+});
+
 test("a film that leaves in another way says the new thing", () => {
   const notes = after([film("1")], [gone("1")], [film("1", { gone: "You loved Film 1" })]);
   expect(notes.note).toMatchObject({ kind: "gone", text: "You loved Film 1", undo: "1" });

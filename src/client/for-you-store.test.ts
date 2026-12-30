@@ -422,7 +422,7 @@ describe("answering a card", () => {
     expect(item(store, 2).notSaved).toBe(false);
   });
 
-  test("a failed Undo puts the slim row back, with Not saved", async () => {
+  test("a failed Undo takes the film off the list again, with Not saved", async () => {
     const store = await opened();
     store.watchlist(1);
     await answered(0, "ok");

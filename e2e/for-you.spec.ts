@@ -213,6 +213,35 @@ test.describe("one film after another", () => {
     expect((await button(card(page, "Bare"), "Not interested").boundingBox())!.y).toBeCloseTo(y, 0);
   });
 
+  test("also from the first film, opened with More, and the list closes up when it is scrolled", async ({ page }) => {
+    await mixedList(page);
+    await button(cards(page).first(), "Not interested").click();
+    await afterNewFilm(page);
+    const opened = cards(page).first();
+    await button(opened, "More").click();
+    const y = (await button(opened, "+ Watchlist").boundingBox())!.y;
+    await button(opened, "+ Watchlist").click();
+    await expect(cards(page).first()).toHaveAccessibleName("Bare");
+    expect(await top(page, "+ Watchlist")).toBeCloseTo(y, 0);
+    const feed = page.locator(".feed");
+    await feed.evaluate((el) => el.scrollTo(0, 600));
+    await page.waitForTimeout(400);
+    await feed.evaluate((el) => el.scrollTo(0, 0));
+    await expect.poll(async () => (await cards(page).first().boundingBox())!.y - (await feed.boundingBox())!.y).toBeCloseTo(0, 0);
+  });
+
+  test("a double tap on Undo brings back one film", async ({ page }) => {
+    await mixedList(page);
+    for (let n = 0; n < 2; n++) {
+      await button(cards(page).first(), "Not interested").click();
+      await afterNewFilm(page);
+    }
+    await undo(page).dblclick({ delay: 10 });
+    await page.waitForTimeout(300);
+    await expect(cards(page)).toHaveCount(mixed.length - 1);
+    await expect(undo(page)).toHaveText("Undo another");
+  });
+
   test("a double tap answers for one film", async ({ page }) => {
     await mixedList(page);
     const box = (await button(cards(page).first(), "Not interested").boundingBox())!;
@@ -238,6 +267,7 @@ test.describe("one film after another", () => {
     await undo(page).click();
     await expect(cards(page).first()).toHaveAccessibleName(mixed[1].title);
     await expect(undo(page)).toHaveText("Undo another");
+    await afterNewFilm(page);
     await undo(page).click();
     await expect(cards(page).first()).toHaveAccessibleName("Made up 1");
     await expect(undo(page)).toHaveCount(0);
@@ -270,6 +300,10 @@ test.describe("one film after another", () => {
       // Here the message is beside the title and covers nothing.
       const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
       expect((await note(page).boundingBox())!.x).toBeGreaterThan(title.x + title.width);
+      // So it stays, and Undo with it.
+      await page.waitForTimeout(8500);
+      await undo(page).click();
+      await expect(cards(page)).toHaveCount(mixed.length - 1);
     });
 
     test("from the keyboard the next film's same button has the focus, and Escape closes the question", async ({ page }) => {
@@ -285,6 +319,14 @@ test.describe("one film after another", () => {
       await page.keyboard.press("Enter");
       await expect(cards(page)).toHaveCount(mixed.length - 1);
       await expect(button(cards(page).first(), "Not interested")).toBeFocused();
+      // After an answer to the question: the button that asks it for the next film.
+      await afterNewFilm(page);
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Enter");
+      await afterNewFilm(page);
+      await page.keyboard.press("Enter");
+      await expect(cards(page)).toHaveCount(mixed.length - 2);
+      await expect(button(cards(page).first(), "Seen it")).toBeFocused();
     });
 
     test("the button at the top loads the list again", async ({ page }) => {
@@ -420,6 +462,23 @@ test("a save that fails puts the card back with Not saved", async ({ page }) => 
   await page.route("**/api/library/1", (route) => route.abort());
   await button(page, "+ Watchlist").click();
   await expect(page.locator("p[role=alert]")).toHaveText("Not saved. Try again");
+  await expect(card(page, "Made up 1")).toBeVisible();
+});
+
+test("an Undo that cannot be saved says so, and the film is off the list again", async ({ page }) => {
+  await listOf(page, [made(1), made(2)]);
+  let down = false;
+  await page.route("**/api/library/*", (route) => (down ? route.abort() : route.fulfill({ status: 204 })));
+  await button(card(page, "Made up 1"), "Not interested").click();
+  await afterNewFilm(page);
+  down = true;
+  await undo(page).click();
+  await expect(note(page)).toContainText("Couldn't undo that.");
+  await expect(card(page, "Made up 1")).toHaveCount(0);
+  down = false;
+  await afterNewFilm(page);
+  await undo(page).click();
+  await expect(note(page)).toContainText("Made up 1 is back");
   await expect(card(page, "Made up 1")).toBeVisible();
 });
 

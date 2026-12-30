@@ -4,7 +4,8 @@ import { expect, expectNoSidewaysScroll, freshOwner, openTab, test } from "./hel
 const DARK = "rgb(11, 11, 15)";
 const LIGHT = "rgb(243, 242, 246)";
 const background = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-const bar = (page: Page) => page.locator('meta[name="theme-color"]').first().getAttribute("content");
+/** The colour of the browser's own bar. There must be one such tag. */
+const bar = (page: Page) => page.locator('meta[name="theme-color"]').evaluateAll((all) => all.map((m) => m.getAttribute("content")));
 const toLight = (page: Page) => page.getByRole("button", { name: "Light mode" });
 const toDark = (page: Page) => page.getByRole("button", { name: "Dark mode" });
 const choice = (page: Page, name: string) => page.getByRole("group", { name: "Appearance" }).getByRole("button", { name, exact: true });
@@ -32,10 +33,11 @@ test.describe("on a light device", () => {
     expect(await background(page)).toBe(DARK);
     await toLight(page).click();
     expect(await background(page)).toBe(LIGHT);
-    expect(await bar(page)).toBe("#f3f2f6");
+    expect(await bar(page)).toEqual(["#f3f2f6"]);
     for (const tab of ["For you", "Watchlist", "My films"] as const) {
       await openTab(page, tab);
       expect(await background(page)).toBe(LIGHT);
+      expect(await bar(page)).toEqual(["#f3f2f6"]);
       await expect(toDark(page)).toBeVisible();
       await expect(toLight(page)).toHaveCount(0);
     }
@@ -44,7 +46,7 @@ test.describe("on a light device", () => {
     await expect(page.getByRole("heading", { level: 1, name: "My films" })).toBeVisible();
     await expect(toDark(page)).toBeVisible();
     expect(await painted(page)).toEqual([LIGHT]);
-    expect(await bar(page)).toBe("#f3f2f6");
+    expect(await bar(page)).toEqual(["#f3f2f6"]);
     await toDark(page).click();
     expect(await background(page)).toBe(DARK);
     await page.reload();

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useForYou } from "@/client/use-for-you";
 import { FilmCards } from "./FilmCards";
 import { Frame } from "./Frame";
-import { bringBack } from "./in-place";
+import { bringBack, toTop } from "./in-place";
 import { NoteBar, useNotes } from "./NoteBar";
 import { usePull } from "./use-pull";
 
@@ -22,9 +22,7 @@ export function ForYou() {
   );
 
   // A new list starts at the top.
-  useEffect(() => {
-    list?.scrollTo(0, 0);
-  }, [list, view.generation]);
+  useEffect(() => toTop(list), [list, view.generation]);
 
   // Shows 20 more when the end of the list comes near. Made again after each time, so it fires again when the end is still near.
   useEffect(() => {

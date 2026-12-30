@@ -7,7 +7,7 @@ import { AddingRow } from "./AddingRow";
 import { AddLink } from "./AddLink";
 import { FilmCards } from "./FilmCards";
 import { Frame } from "./Frame";
-import { bringBack } from "./in-place";
+import { bringBack, toTop } from "./in-place";
 import { NoteBar, useNotes } from "./NoteBar";
 
 const orders: { order: Order; name: string }[] = [
@@ -26,9 +26,7 @@ export function Watchlist() {
   );
 
   // A new list starts at the top.
-  useEffect(() => {
-    list?.scrollTo(0, 0);
-  }, [list, view.generation]);
+  useEffect(() => toTop(list), [list, view.generation]);
 
   const say = (text: string, role?: "status" | "alert") => <p className="notice" role={role}>{text}</p>;
   const adding = rows.map((row) => <AddingRow key={row.id} row={row} onRetry={() => view.retryAdd(row.id)} />);
@@ -68,6 +66,10 @@ export function Watchlist() {
 
   const undo = (key: string) => bringBack(list, Number(key), () => view.undo(Number(key)));
   const canSort = view.canSort && !loading;
+  const changeOrder = (order: Order) => {
+    view.setOrder(order);
+    toTop(list);
+  };
 
   return (
     <Frame
@@ -81,7 +83,7 @@ export function Watchlist() {
           {canSort && (
             <div className="switch" role="group" aria-label="Order">
               {orders.map(({ order, name }) => (
-                <button key={order} aria-pressed={view.order === order} onClick={() => view.setOrder(order)}>
+                <button key={order} aria-pressed={view.order === order} onClick={() => changeOrder(order)}>
                   {name}
                 </button>
               ))}

@@ -3,23 +3,76 @@ import { flushSync } from "react-dom";
 const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
+ * Empty room above and below the films (the padding of `.feed`). Near the start or the end of a list there is too little to
+ * scroll, and only with some room can the next film stand where the last one was.
+ */
+const ABOVE = "--room-above";
+const BELOW = "--room-below";
+const room = (list: HTMLElement, side: string) => parseFloat(list.style.getPropertyValue(side)) || 0;
+function setRoom(list: HTMLElement, side: string, size: number) {
+  if (size > 0) list.style.setProperty(side, `${size}px`);
+  else list.style.removeProperty(side);
+}
+
+/** How far into the films the top of the list is, not counting the room. Below 0 when there is room in view above them. */
+const position = (list: HTMLElement) => list.scrollTop - room(list, ABOVE);
+
+/** Scrolls to that position, with just enough room to get there. */
+function show(list: HTMLElement, at: number) {
+  const [first, last] = [list.firstElementChild, list.lastElementChild];
+  const height = first && last ? last.getBoundingClientRect().bottom - first.getBoundingClientRect().top : 0;
+  setRoom(list, ABOVE, Math.max(0, -at));
+  setRoom(list, BELOW, at > 0 ? Math.max(0, Math.ceil(at + list.clientHeight - height)) : 0);
+  if (Math.abs(list.scrollTop - Math.max(0, at)) >= 0.5) list.scrollTop = Math.max(0, at);
+}
+
+/** Starts a list at the top, without any room left from before. */
+export function toTop(list: HTMLElement | null) {
+  if (list) show(list, 0);
+}
+
+/** Takes away the room the owner has scrolled past, once the scrolling has stopped. Gives the way to stop. */
+export function closeRoom(list: HTMLElement): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const scrolled = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (room(list, ABOVE) > 0 || room(list, BELOW) > 0) show(list, position(list));
+    }, 150);
+  };
+  list.addEventListener("scroll", scrolled, { passive: true });
+  return () => {
+    clearTimeout(timer);
+    list.removeEventListener("scroll", scrolled);
+  };
+}
+
+/**
  * Runs `act`, which takes the film of the pressed button off the list, and leaves the next film's buttons exactly where the
- * pressed ones were, however tall either film is. So the finger or the mouse can stay where it is, film after film.
+ * pressed ones were, wherever the list is scrolled and however tall either film is. So the finger or the mouse can stay where
+ * it is, film after film. After the last film nothing moves, so the finger is not suddenly on the film before it.
  */
 export function replaceInPlace(list: HTMLElement | null, pressed: HTMLElement, act: () => void, byKeyboard: boolean) {
-  const row = pressed.closest(".actions");
+  const row = pressed.closest(".actions")!;
   const next = pressed.closest("[data-film]")?.nextElementSibling;
-  const at = row?.getBoundingClientRect().top;
-  const which = row ? [...row.querySelectorAll("button")].indexOf(pressed as HTMLButtonElement) : 0;
+  const y = row.getBoundingClientRect().top;
+  const which = [...row.querySelectorAll("button")].indexOf(pressed as HTMLButtonElement);
+  const answered = row.classList.contains("asking");
+  const before = list ? position(list) : 0;
   flushSync(act);
 
+  if (!list) return;
   const nextRow = next?.querySelector(".actions");
-  if (!list || !nextRow || at === undefined) return;
-  list.scrollTop += nextRow.getBoundingClientRect().top - at;
+  if (nextRow) show(list, position(list) + nextRow.getBoundingClientRect().top - y);
+  else if (list.querySelector("[data-film]")) show(list, before);
+  else toTop(list);
+  if (!nextRow) return;
+
   if (!still()) next!.animate([{ opacity: 0.2 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
   if (byKeyboard) {
-    const buttons = nextRow.querySelectorAll("button");
-    (buttons[which] ?? buttons[0])?.focus({ preventScroll: true });
+    // After an answer to the question, the button that asks it for the next film. Otherwise the same button again.
+    const same = answered ? nextRow.querySelector<HTMLElement>("button[aria-expanded]") : nextRow.querySelectorAll("button")[which];
+    (same ?? nextRow.querySelector("button"))?.focus({ preventScroll: true });
   }
 }
 

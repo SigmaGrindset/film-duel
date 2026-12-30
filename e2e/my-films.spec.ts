@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { getPool } from "@/server/db";
 import { saveDuel } from "@/server/duels";
 import { setPlace, type Place } from "@/server/library";
-import { openTab, duelingStarted, expect, expectNoSidewaysScroll, firstFilms, freshOwner, note, owner, test, undo } from "./helpers";
+import { afterNewFilm, openTab, duelingStarted, expect, expectNoSidewaysScroll, firstFilms, freshOwner, note, owner, test, undo } from "./helpers";
 
 type Tap = "meh" | "liked" | "loved";
 const sorted = (tap: Tap): Place => ({ state: "sorted", tap, skipped: false });
@@ -122,6 +122,28 @@ test("a row opens Meh, Liked and Loved with the answer marked, one row at a time
   await expect(page.getByRole("group", { name: /How was/ })).toHaveCount(0);
 });
 
+test("a double tap on an answer does nothing to the row that moves under the finger", async ({ page, context }) => {
+  await freshOwner(page);
+  await page.goto("/my-films");
+  await part(page, "Unsorted").click();
+  let opened = 0;
+  context.on("page", () => opened++);
+  await rows(page).first().click();
+  const answers = page.getByRole("group", { name: /How was/ });
+  await expect(page.getByText("210 films left")).toBeVisible();
+  const box = (await button(answers, "Loved").boundingBox())!;
+  await page.evaluate(async ([x, y]) => {
+    const click = () => (document.elementFromPoint(x, y)!.closest("button, a") as HTMLElement).click();
+    click();
+    await new Promise((done) => setTimeout(done, 50));
+    click();
+  }, [box.x + box.width - 12, box.y + box.height / 2]);
+  await expect(page.getByText("209 films left")).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(answers).toHaveCount(0);
+  expect(opened).toBe(0);
+});
+
 test("tapping the current answer only closes the row, and nothing is saved", async ({ page }) => {
   await ranked(page, ["loved", "liked"]);
   const saves: string[] = [];
@@ -158,6 +180,7 @@ test("a read that lands while another row is open moves nothing, and the film is
   gated = true;
   await rowOf(page, "Film 1").click();
   await button(page.getByRole("group", { name: "How was Film 1?" }), "Meh").click();
+  await afterNewFilm(page);
   await rowOf(page, "Film 3").click();
   const picker = page.getByRole("group", { name: "How was Film 3?" });
   await expect(picker).toBeVisible();
@@ -224,7 +247,8 @@ test("on a phone the message leaves the way to Settings free, and says all of it
   await button(page, "Don't rank it").click();
   const text = note(page).locator("p");
   await expect(text).toHaveText(`${film.title} isn't ranked any more. You can restore it in Settings`);
-  expect(await text.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+  // A pixel or two is the letters reaching past their line, a cut line would be 15.
+  expect(await text.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(3);
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings$/);
 });

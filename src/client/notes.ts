@@ -14,7 +14,7 @@ export const noNotes: Notes = { generation: 0, gone: [], note: null };
 /**
  * What to say after the list changed. A film that leaves the list says what became of it, with Undo. After Undo the button
  * goes on to the film that left before it, so several answers can be taken back in a row. A film that came back because
- * its save failed says so. Gives `before` itself when nothing changed.
+ * its save failed says so, and so does one that left again because its Undo failed. Gives `before` itself when nothing changed.
  */
 export function nextNotes(before: Notes, films: Watched[], generation: number): Notes {
   if (generation !== before.generation) return { generation, gone: [], note: null };
@@ -33,7 +33,8 @@ export function nextNotes(before: Notes, films: Watched[], generation: number): 
   const back = returned.at(-1);
 
   let note: Note | null;
-  if (last) note = { kind: "gone", text: last.gone!, undo: last.canUndo ? last.key : null, count };
+  if (last?.notSaved) note = { kind: "failed", text: `Couldn't undo that. ${last.gone}`, undo: last.canUndo ? last.key : null, count };
+  else if (last) note = { kind: "gone", text: last.gone!, undo: last.canUndo ? last.key : null, count };
   else if (failed) note = { kind: "failed", text: `Couldn't save that. ${failed.title} is back in the list`, undo: null, count };
   else if (back) note = { kind: "back", text: `${back.title} is back`, undo: gone.findLast((g) => g.canUndo)?.key ?? null, count };
   // A film the list no longer holds can't be undone here, so a message about it goes. Any other message stays.

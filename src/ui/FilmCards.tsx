@@ -1,26 +1,14 @@
 "use client";
 
-import { useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { Changeable } from "@/client/film-changes";
 import type { Place } from "@/server/library";
 import type { Card } from "@/taste/types";
 import { FilmCard } from "./FilmCard";
-import { replaceInPlace } from "./in-place";
+import { closeRoom, replaceInPlace } from "./in-place";
+import { createQuiet } from "./quiet";
 import { TapPicker } from "./TapPicker";
-
-/** The buttons ignore taps this long after they changed under the finger, so a double tap can't answer for the next film. */
-const QUIET_MS = 250;
-
-/** Gives a function that runs what a tap does, unless the buttons changed just now. */
-function createPressed() {
-  let quietUntil = 0;
-  return (then: () => void) => {
-    if (performance.now() < quietUntil) return;
-    quietUntil = performance.now() + QUIET_MS;
-    then();
-  };
-}
 
 /** A button of every card. Without `act` it asks how the film was, and the answer goes to `onSeen`. */
 export type Action = { name: string; primary?: boolean; act?(id: number): void };
@@ -44,25 +32,28 @@ type Props = {
 export function FilmCards({ items, list, actions, onSeen, onHidePremise, onShowPremise, children }: Props) {
   /** The film that is asked about, and whether the keyboard asked. */
   const [asking, setAsking] = useState<{ id: number; byKeyboard: boolean } | null>(null);
-  const [pressed] = useState(createPressed);
+  const [quiet] = useState(createQuiet);
+  useEffect(() => (list ? closeRoom(list) : undefined), [list]);
 
   const leave = (event: MouseEvent<HTMLElement>, act: () => void) => {
-    const button = event.currentTarget;
-    const byKeyboard = event.detail === 0;
-    pressed(() =>
-      replaceInPlace(list, button, () => {
-        setAsking(null);
-        act();
-      }, byKeyboard),
-    );
+    quiet.start();
+    replaceInPlace(list, event.currentTarget, () => {
+      setAsking(null);
+      act();
+    }, event.detail === 0);
+  };
+  const ask = (id: number, byKeyboard: boolean) => {
+    quiet.start();
+    setAsking({ id, byKeyboard });
   };
   const cancel = (id: number, byKeyboard: boolean) => {
+    quiet.start();
     flushSync(() => setAsking(null));
     if (byKeyboard) list?.querySelector<HTMLElement>(`[data-film="${id}"] .actions button[aria-expanded]`)?.focus({ preventScroll: true });
   };
 
   return (
-    <ul className="films">
+    <ul className="films" onClickCapture={quiet.stop}>
       {children}
       {items
         .filter((i) => i.gone === null)
@@ -81,7 +72,7 @@ export function FilmCards({ items, list, actions, onSeen, onHidePremise, onShowP
                 takeFocus={asking.byKeyboard}
                 label={`How was ${card.title}?`}
                 onPick={(place, event) => leave(event, () => onSeen(card.id, place))}
-                onCancel={(byKeyboard) => pressed(() => cancel(card.id, byKeyboard))}
+                onCancel={(byKeyboard) => cancel(card.id, byKeyboard)}
               />
             ) : (
               <div className="actions">
@@ -91,7 +82,7 @@ export function FilmCards({ items, list, actions, onSeen, onHidePremise, onShowP
                     className={primary ? "primary" : "quiet"}
                     aria-label={`${name}, ${card.title}`}
                     aria-expanded={act ? undefined : false}
-                    onClick={(event) => (act ? leave(event, () => act(card.id)) : pressed(() => setAsking({ id: card.id, byKeyboard: event.detail === 0 })))}
+                    onClick={(event) => (act ? leave(event, () => act(card.id)) : ask(card.id, event.detail === 0))}
                   >
                     {name}
                   </button>

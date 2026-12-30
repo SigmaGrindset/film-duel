@@ -14,13 +14,15 @@ export const metadata: Metadata = {
   icons: { icon: { url: "/icons/icon.svg", type: "image/svg+xml" }, apple: "/icons/icon-192.png" },
 };
 
-export const viewport: Viewport = { themeColor: darkBar, viewportFit: "cover" };
+export const viewport: Viewport = { viewportFit: "cover" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     // The script may set `data-theme` before React starts, and React leaves it.
     <html lang="en" className={`${title.variable} ${text.variable}`} suppressHydrationWarning>
       <head>
+        {/* Not in `viewport` above: Next writes that again for every page, and the chosen theme's colour would be lost. */}
+        <meta name="theme-color" content={darkBar} />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body>
