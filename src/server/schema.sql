@@ -12,12 +12,14 @@ create table if not exists recommendations (
   to_film int not null references films on delete cascade,
   primary key (from_film, to_film)
 );
+create index if not exists recommendations_to_film on recommendations (to_film);
 create table if not exists directors (id int primary key, name text not null, films_at timestamptz);  -- films_at: when their whole filmography was read
 create table if not exists directed (
   director_id int not null references directors on delete cascade,
   film_id int not null references films on delete cascade,
   primary key (director_id, film_id)
 );
+create index if not exists directed_film on directed (film_id);
 create table if not exists library (
   owner_email text not null, film_id int not null references films,
   state text not null check (state in ('unsorted','sorted','unranked','watchlist','hidden','none')),

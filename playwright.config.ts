@@ -17,7 +17,8 @@ export default defineConfig({
   timeout: 20_000,
   expect: { timeout: 5_000 },
   reporter: [["list"]],
-  use: { baseURL: env.BETTER_AUTH_URL, actionTimeout: 5_000, navigationTimeout: 10_000, trace: "retain-on-failure" },
+  // Requests that pass through a service worker escape page.route, so only install.spec.ts lets one run.
+  use: { baseURL: env.BETTER_AUTH_URL, serviceWorkers: "block", actionTimeout: 5_000, navigationTimeout: 10_000, trace: "retain-on-failure" },
   projects: [{ name: "phone", use: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true } }],
   webServer: [
     { command: `node --import tsx scripts/serve-local-db.ts ${DB_PORT}`, port: DB_PORT },
