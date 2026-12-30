@@ -46,8 +46,12 @@ export function createWatchlistStore(queue: SaveQueue, adds: AddStore) {
   let loads = 0;
   /** Films added to the watchlist while the list was loading: the list may not hold them. */
   const unmerged = new Set<number>();
-  /** Films added as seen while the list was loading: the list may still hold their cards. */
-  const unseen = new Map<number, Place>();
+  /** Counts finished adds, so a note can be told from the list's request: only an add after the request is news to that list. */
+  let settles = 0;
+  /** What the list was last asked at (`settles` then). */
+  let requested = 0;
+  /** Films added as seen that no list on screen knows of: a list may still hold their cards. Gone with the next list that loads. */
+  const unseen = new Map<number, { place: Place; at: number }>();
 
   function set(patch: Partial<View>) {
     view = { ...view, ...patch };
@@ -60,11 +64,17 @@ export function createWatchlistStore(queue: SaveQueue, adds: AddStore) {
     const mine = ++loads;
     let fresh: { cards: WatchlistCard[] } | null;
     try {
-      fresh = await readWhenIdle(queue, changes, () => shown && mine === loads, () => call("/api/watchlist"));
+      fresh = await readWhenIdle(queue, changes, () => shown && mine === loads, () => {
+        requested = settles;
+        return call("/api/watchlist");
+      });
     } catch (error) {
       if (!shown || mine !== loads || leaving(error)) return;
-      // Keep the older list when there is one.
-      if (view.loaded) set({ loading: false, offline: true });
+      // Keep the older list when there is one, and what was added as seen since is not on it.
+      if (view.loaded) {
+        set({ loading: false, offline: true });
+        for (const [id, { place }] of unseen) seenByAdd(id, place);
+      }
       else set({ loading: false, loadFailed: error instanceof Offline ? "offline" : "error" });
       return;
     }
@@ -72,7 +82,8 @@ export function createWatchlistStore(queue: SaveQueue, adds: AddStore) {
     changes.reset();
     const items = fresh.cards.map((card): Item => ({ card, gone: null, premiseHidden: false, notSaved: false }));
     set({ items: arranged(items, view.order), generation: view.generation + 1, loaded: true, loading: false, loadFailed: null, offline: false });
-    for (const [id, place] of unseen) seenByAdd(id, place);
+    // An add done before the list was asked for is in the list already.
+    for (const [id, { place, at }] of unseen) if (at > requested) seenByAdd(id, place);
     unseen.clear();
     if (unmerged.size > 0) void merge();
   }
@@ -103,13 +114,17 @@ export function createWatchlistStore(queue: SaveQueue, adds: AddStore) {
   }
 
   adds.onSettled(({ id, held }) => {
-    if (!held || !shown) return;
+    if (!held) return;
+    settles++;
+    // The last add decides: a film put elsewhere is not seen any more.
+    unseen.delete(id);
     if (held.state === "watchlist") {
+      if (!shown) return;
       unmerged.add(id);
       if (!view.loading) void merge();
     } else if (held.state !== "none" && held.state !== "hidden") {
-      // The list may be read already, or on its way and too old to know.
-      if (view.loading) unseen.set(id, held);
+      // Not on screen, or a list on its way that may be too old to know: noted for the list that shows next.
+      if (!shown || view.loading) unseen.set(id, { place: held, at: settles });
       else seenByAdd(id, held);
     }
   });
@@ -132,7 +147,6 @@ export function createWatchlistStore(queue: SaveQueue, adds: AddStore) {
       shown = false;
       loads++;
       unmerged.clear();
-      unseen.clear();
       // Already loading when the tab shows again, so the old list is never on screen or tapped.
       set({ loading: true });
     },

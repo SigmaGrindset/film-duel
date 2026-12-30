@@ -387,6 +387,73 @@ describe("a film added as seen that is on the watchlist screen", () => {
     expect(item(store, 1).gone).toBe("You loved Film 1");
   });
 
+  /** The film is added as seen while the tab is not shown (the owner is on the search page). */
+  async function addedWhileAway(place = loved) {
+    const adds = createAddStore();
+    const { store } = await opened(createSaveQueue(() => {}), adds);
+    store.hide();
+    const done = adds.add(film, place as never);
+    await flush();
+    post().ok({ result: "added" });
+    await done;
+    return { store, adds };
+  }
+
+  test("an add that finished while the list was loading and then failed shows the older list with the slim row", async () => {
+    const adds = createAddStore();
+    const { store } = await opened(createSaveQueue(() => {}), adds);
+    store.hide();
+    hold = true;
+    store.show();
+    await flush();
+    const done = adds.add(film, loved as never);
+    await flush();
+    post().ok({ result: "added" });
+    await done;
+    requests.filter((r) => r.method === "GET").at(-1)!.fail();
+    await vi.waitFor(() => expect(store.getView().offline).toBe(true));
+    expect(item(store, 1).gone).toBe("You loved Film 1");
+    expect(ids(store)).toEqual([1, 2, 3]);
+  });
+
+  test("an add that finished while the tab was not shown, then a failed load: the older list has the slim row, and Undo works", async () => {
+    const { store } = await addedWhileAway();
+    getFails = "offline";
+    store.show();
+    await vi.waitFor(() => expect(store.getView().offline).toBe(true));
+    expect(item(store, 1)).toMatchObject({ gone: "You loved Film 1", notSaved: false });
+    store.undo(1);
+    expect(item(store, 1).gone).toBeNull();
+    await vi.waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ path: "/api/library/1", body: { ...watchlist, undo: true } });
+  });
+
+  test("a load that works follows the list: an add done before it was asked for does not turn its card into a slim row", async () => {
+    const { store } = await addedWhileAway();
+    // Put back on the watchlist in another way, so the list holds the card.
+    store.show();
+    await vi.waitFor(() => expect(store.getView().loading).toBe(false));
+    expect(item(store, 1).gone).toBeNull();
+    // And the note is gone: a later failed load does not bring it back.
+    store.hide();
+    getFails = "offline";
+    store.show();
+    await vi.waitFor(() => expect(store.getView().offline).toBe(true));
+    expect(item(store, 1).gone).toBeNull();
+  });
+
+  test("a film added to the watchlist after it was added as seen is not seen any more", async () => {
+    const { store, adds } = await addedWhileAway();
+    const done = adds.add(film, watchlist as never);
+    await flush();
+    post(1).ok({ result: "added" });
+    await done;
+    getFails = "offline";
+    store.show();
+    await vi.waitFor(() => expect(store.getView().offline).toBe(true));
+    expect(item(store, 1).gone).toBeNull();
+  });
+
   test("when the last add failed but an earlier one put the film on the watchlist, its card is there", async () => {
     const adds = createAddStore();
     const { store } = await opened(createSaveQueue(() => {}), adds);
