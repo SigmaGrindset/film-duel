@@ -105,7 +105,7 @@ test("Seen it opens Meh, Liked, Loved and Skip in the card, and closes when tapp
   await expect(mine.getByRole("button", { name: "Loved", exact: true })).toHaveCount(0);
   await seen.click();
   await mine.getByRole("button", { name: "Loved", exact: true }).click();
-  await expect(page.getByText(`${first.title} saved as Loved`)).toBeVisible();
+  await expect(page.getByText(`You loved ${first.title}`)).toBeVisible();
   await expect.poll(() => place(first.id)).toMatchObject({ state: "sorted", tap: "loved", skipped: false });
   await button(page, `Undo, ${first.title}`).click();
   await expect.poll(() => place(first.id)).toMatchObject({ state: "none" });
@@ -119,6 +119,20 @@ test("Seen it, Skip saves it unsorted and skipped", async ({ page }) => {
   await button(mine, "Seen it").click();
   await mine.getByRole("button", { name: "Skip", exact: true }).click();
   await expect.poll(() => place(first.id)).toMatchObject({ state: "unsorted", tap: null, skipped: true });
+});
+
+test("Undo after Seen it was opened and the film then declined brings the card back with the picker closed", async ({ page }) => {
+  await lovedFilms(page);
+  await expect(cards(page).first()).toBeVisible();
+  const [first] = await suggestions(page);
+  const mine = card(page, first.title);
+  await button(mine, "Seen it").click();
+  await expect(mine.getByRole("button", { name: "Loved", exact: true })).toBeVisible();
+  await button(mine, "Not interested").click();
+  await button(page, `Undo, ${first.title}`).click();
+  await expect(mine).toBeVisible();
+  await expect(button(mine, "Seen it")).toHaveAttribute("aria-expanded", "false");
+  await expect(mine.getByRole("button", { name: "Loved", exact: true })).toHaveCount(0);
 });
 
 test("Not interested hides the film and can be undone", async ({ page }) => {

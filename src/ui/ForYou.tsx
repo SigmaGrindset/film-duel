@@ -85,7 +85,10 @@ export function ForYou() {
                 onShowPremise={() => view.showPremise(card.id)}
               >
                 <div className="film-buttons">
-                  <button className="primary watch" aria-label={`+ Watchlist, ${card.title}`} onClick={() => view.watchlist(card.id)}>
+                  <button className="primary watch" aria-label={`+ Watchlist, ${card.title}`} onClick={() => {
+                      setPicking(null);
+                      view.watchlist(card.id);
+                    }}>
                     + Watchlist
                   </button>
                   <button
@@ -96,7 +99,10 @@ export function ForYou() {
                   >
                     Seen it
                   </button>
-                  <button className="quiet" aria-label={`Not interested, ${card.title}`} onClick={() => view.notInterested(card.id)}>
+                  <button className="quiet" aria-label={`Not interested, ${card.title}`} onClick={() => {
+                      setPicking(null);
+                      view.notInterested(card.id);
+                    }}>
                     Not interested
                   </button>
                 </div>

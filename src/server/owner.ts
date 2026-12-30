@@ -29,7 +29,10 @@ export async function asOwner(
   request: Request,
   work: (email: string) => Promise<{ status: number; body?: unknown }>,
 ): Promise<Response> {
-  const { headers, response: session } = await getAuth().api.getSession({ headers: request.headers, returnHeaders: true });
+  // The request is read before the database is opened. Next builds a route as static unless it sees it read the request
+  // first, and then fails on the missing database. Answers depend on who asks, so this route must always run per request.
+  const requestHeaders = request.headers;
+  const { headers, response: session } = await getAuth().api.getSession({ headers: requestHeaders, returnHeaders: true });
   const email = verifiedEmail(session);
   let response: Response;
   if (!email) response = reply(401, { error: "Not logged in" });

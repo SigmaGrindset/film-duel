@@ -54,7 +54,11 @@ const watchlistPlace: Place = { state: "watchlist", tap: null, skipped: false };
 const hiddenPlace: Place = { state: "hidden", tap: null, skipped: false };
 /** Where Undo sends a film: as if it had never been answered. */
 const nonePlace: Place = { state: "none", tap: null, skipped: false };
-const tapName = { meh: "Meh", liked: "Liked", loved: "Loved" } as const;
+/** What the slim row says after "Seen it". */
+const seenText = (name: string, place: Place) => {
+  if (place.skipped || !place.tap) return `You've seen ${name}. Sort it later in My films`;
+  return place.tap === "meh" ? `${name} was meh` : `You ${place.tap} ${name}`;
+};
 
 const saveFilm = (id: number, place: Place) => call(`/api/library/${id}`, { method: "PUT", body: place });
 
@@ -126,10 +130,12 @@ export function createForYouStore() {
       try {
         fresh = await call("/api/suggestions");
       } catch (error) {
-        if (!shown || mine !== loads || leaving(error)) return;
+        if (!shown || mine !== loads) return;
+        // However a load ends, "Updating" ends with it.
+        if (leaving(error)) set({ reloading: false });
         // Keep the older list when there is one.
-        if (view.loaded) set({ loading: false, reloading: false, offline: true });
-        else set({ loading: false, loadFailed: error instanceof Offline ? "offline" : "error" });
+        else if (view.loaded) set({ loading: false, reloading: false, offline: true });
+        else set({ loading: false, reloading: false, loadFailed: error instanceof Offline ? "offline" : "error" });
         return;
       }
       if (!shown || mine !== loads) return;
@@ -167,7 +173,11 @@ export function createForYouStore() {
     edit({ ...after, notSaved: false });
     const putBack = () => {
       if (waiting.get(id) || !failed.has(id)) return;
-      edit({ ...accepted.get(id)!, notSaved: failed.get(id)! });
+      const server = accepted.get(id)!;
+      const now = view.items.find((i) => i.card.id === id)!;
+      // Say so only when the screen had to change: a tap that failed but was undone leaves nothing to say.
+      const changed = now.gone !== server.gone || now.premiseHidden !== server.premiseHidden;
+      edit({ ...server, notSaved: failed.get(id)! && changed });
       failed.delete(id);
     };
     queue.add(
@@ -201,12 +211,14 @@ export function createForYouStore() {
       shown = true;
       triedThisOpen = false;
       refreshFailed = false;
-      set({ loading: true, loadFailed: null });
+      set({ loading: true, reloading: false, loadFailed: null });
       void load("open");
     },
     hide() {
       shown = false;
       loads++;
+      // Already loading when the tab shows again, so the old list is never on screen or tapped.
+      set({ loading: true, reloading: false });
     },
     /** For "Try again": loads when there is no list, else fetches again. */
     retry() {
@@ -229,8 +241,7 @@ export function createForYouStore() {
     watchlist: (id: number) => answer(id, `${title(id)} is on your watchlist`, watchlistPlace),
     notInterested: (id: number) => answer(id, `${title(id)} won't be suggested again`, hiddenPlace),
     /** "Seen it": `place` is the answer from the tap picker, a tap or a skip. */
-    seen: (id: number, place: Place) =>
-      answer(id, place.tap && !place.skipped ? `${title(id)} saved as ${tapName[place.tap]}` : `${title(id)} saved, skipped for now`, place),
+    seen: (id: number, place: Place) => answer(id, seenText(title(id), place), place),
     undo: (id: number) => change(id, { gone: null }, () => saveFilm(id, nonePlace)),
     hidePremise: (id: number) => change(id, { premiseHidden: true }, () => call(`/api/premises/${id}`, { method: "PUT" })),
     showPremise: (id: number) => change(id, { premiseHidden: false }, () => call(`/api/premises/${id}`, { method: "DELETE" })),

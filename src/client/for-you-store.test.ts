@@ -90,6 +90,15 @@ describe("opening", () => {
     expect(ids(store)).toEqual([7, 8]);
   });
 
+  test("leaving the tab makes the list loading at once, so it is never shown old or tapped when the tab comes back", async () => {
+    const store = await opened();
+    store.hide();
+    expect(store.getView().loading).toBe(true);
+    store.show();
+    expect(store.getView().loading).toBe(true);
+    await vi.waitFor(() => expect(store.getView().loading).toBe(false));
+  });
+
   test("a failed load with no list says so, and retry loads it", async () => {
     getFails = "offline";
     const store = createForYouStore();
@@ -190,6 +199,29 @@ describe("pulling down", () => {
     await vi.waitFor(() => expect(store.getView().offline).toBe(true));
     expect(store.getView().reloading).toBe(false);
     expect(ids(store)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  test("a pull down that fails on the screen with no list clears Updating, and the next pull works", async () => {
+    getFails = "offline";
+    const store = createForYouStore();
+    store.show();
+    await vi.waitFor(() => expect(store.getView().loadFailed).toBe("offline"));
+    store.reload();
+    expect(store.getView().reloading).toBe(true);
+    await vi.waitFor(() => expect(gets).toBe(2));
+    await vi.waitFor(() => expect(store.getView().reloading).toBe(false));
+    getFails = null;
+    store.reload();
+    await vi.waitFor(() => expect(store.getView().loaded).toBe(true));
+    expect(store.getView()).toMatchObject({ reloading: false, loadFailed: null });
+  });
+
+  test("leaving the tab during a pull down clears Updating", async () => {
+    const store = await opened();
+    store.reload();
+    expect(store.getView().reloading).toBe(true);
+    store.hide();
+    expect(store.getView().reloading).toBe(false);
   });
 });
 
@@ -331,10 +363,10 @@ describe("answering a card", () => {
   });
 
   test.each([
-    ["meh", "Film 1 saved as Meh", { state: "sorted", tap: "meh", skipped: false }],
-    ["liked", "Film 1 saved as Liked", { state: "sorted", tap: "liked", skipped: false }],
-    ["loved", "Film 1 saved as Loved", { state: "sorted", tap: "loved", skipped: false }],
-    ["skip", "Film 1 saved, skipped for now", { state: "unsorted", tap: null, skipped: true }],
+    ["meh", "Film 1 was meh", { state: "sorted", tap: "meh", skipped: false }],
+    ["liked", "You liked Film 1", { state: "sorted", tap: "liked", skipped: false }],
+    ["loved", "You loved Film 1", { state: "sorted", tap: "loved", skipped: false }],
+    ["skip", "You've seen Film 1. Sort it later in My films", { state: "unsorted", tap: null, skipped: true }],
   ] as const)("Seen it, %s", async (_choice, text, place) => {
     const store = await opened();
     store.seen(1, place);
@@ -401,7 +433,7 @@ describe("answering a card", () => {
     expect(item(store, 1).notSaved).toBe(true);
   });
 
-  test("a tap and its Undo that both fail leave the card as the server has it", async () => {
+  test("a tap and its Undo that both fail leave the card as it is, and say nothing, as the screen did not change", async () => {
     const store = await opened();
     store.watchlist(1);
     store.undo(1);
@@ -409,7 +441,17 @@ describe("answering a card", () => {
     expect(item(store, 1).notSaved).toBe(false);
     await answered(1, "fail");
     expect(gone(store, 1)).toBeNull();
-    expect(item(store, 1).notSaved).toBe(true);
+    expect(item(store, 1).notSaved).toBe(false);
+  });
+
+  test("a tap that fails but whose Undo works says nothing: the card is right", async () => {
+    const store = await opened();
+    store.watchlist(1);
+    store.undo(1);
+    await answered(0, "fail");
+    await answered(1, "ok");
+    expect(gone(store, 1)).toBeNull();
+    expect(item(store, 1).notSaved).toBe(false);
   });
 
   test("tapping again clears the message", async () => {
