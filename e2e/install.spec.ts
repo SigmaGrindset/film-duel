@@ -46,7 +46,7 @@ test("the manifest is linked, and its three icons load with the size they say", 
 test("the offline page needs no login and is kept out of search", async ({ page }) => {
   await page.goto("/offline");
   await expect(offlineHeading(page)).toBeVisible();
-  await expect(page.getByText("Film Duel needs a connection. Duel answers you already gave are kept on this phone and sent when you're back online.")).toBeVisible();
+  await expect(page.getByText("Film Duel needs a connection. Duel answers you already gave are kept on this device and sent when you're back online.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Log in/ })).toHaveCount(0);
   await expect(page.locator("meta[name=robots]")).toHaveAttribute("content", /noindex/);
@@ -64,7 +64,7 @@ test("with no connection, any page of the app opens the offline page with its st
       heading: parseFloat(getComputedStyle(document.querySelector("h1")!).fontSize),
       button: getComputedStyle(document.querySelector("button.primary")!).backgroundColor,
     }));
-    expect(look.background).toBe("rgb(10, 10, 13)");
+    expect(look.background).toBe("rgb(11, 11, 15)");
     expect(look.heading).toBeGreaterThan(60);
     expect(look.button).not.toBe("rgba(0, 0, 0, 0)");
   }

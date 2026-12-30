@@ -8,5 +8,5 @@ export type FilmTile = { id: number; title: string; year: number | null; posterP
 /** `queue` is every unsorted, unskipped film, best known first. `total` is `sorted` plus every unsorted film. */
 export type SortState = { queue: FilmTile[]; sorted: number; loved: number; total: number; dueling: boolean };
 
-/** A suggestion. `premise` is TMDB's description without any hint, or null. `matches` are the titles of the favourites it follows, best-ranked first. */
-export type Card = FilmTile & { runtime: number | null; genres: string[]; imdbRating: number | null; premise: string | null; matches: string[] };
+/** A suggestion. `premise` is TMDB's description without any hint, or null. `matches` are the titles of the favourites it follows, best-ranked first. `imdbId` is for the link to the film's IMDb page. */
+export type Card = FilmTile & { runtime: number | null; genres: string[]; imdbId: string | null; imdbRating: number | null; premise: string | null; matches: string[] };

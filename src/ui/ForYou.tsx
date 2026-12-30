@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useForYou } from "@/client/use-for-you";
-import { FilmCard } from "./FilmCard";
+import { FilmCards } from "./FilmCards";
 import { Frame } from "./Frame";
-import { SlimRow } from "./SlimRow";
-import { TapPicker } from "./TapPicker";
+import { bringBack, toTop } from "./in-place";
+import { NoteBar, useNotes } from "./NoteBar";
 import { usePull } from "./use-pull";
 
 /** The For you tab: films to watch next, built from all the favourites. */
@@ -15,14 +15,14 @@ export function ForYou() {
   const { items, visible, loaded, loading, loved, finding, findFailed } = view;
   const [list, setList] = useState<HTMLElement | null>(null);
   const [end, setEnd] = useState<HTMLElement | null>(null);
-  /** The film whose "Seen it" is open. */
-  const [picking, setPicking] = useState<number | null>(null);
   const ready = usePull(list, view.reload);
+  const note = useNotes(
+    items.map((i) => ({ key: String(i.card.id), title: i.card.title, gone: i.gone, notSaved: i.notSaved, canUndo: true })),
+    view.generation,
+  );
 
   // A new list starts at the top.
-  useEffect(() => {
-    list?.scrollTo(0, 0);
-  }, [list, view.generation]);
+  useEffect(() => toTop(list), [list, view.generation]);
 
   // Shows 20 more when the end of the list comes near. Made again after each time, so it fires again when the end is still near.
   useEffect(() => {
@@ -71,54 +71,18 @@ export function ForYou() {
   } else {
     page = (
       <>
-        <ul className="films">
-          {items.slice(0, visible).map(({ card, gone, premiseHidden, notSaved }) =>
-            gone ? (
-              <SlimRow key={card.id} text={gone} title={card.title} notSaved={notSaved} onUndo={() => view.undo(card.id)} />
-            ) : (
-              <FilmCard
-                key={card.id}
-                card={card}
-                premiseHidden={premiseHidden}
-                notSaved={notSaved}
-                onHidePremise={() => view.hidePremise(card.id)}
-                onShowPremise={() => view.showPremise(card.id)}
-              >
-                <div className="film-buttons">
-                  <button className="primary watch" aria-label={`+ Watchlist, ${card.title}`} onClick={() => {
-                      setPicking(null);
-                      view.watchlist(card.id);
-                    }}>
-                    + Watchlist
-                  </button>
-                  <button
-                    className="quiet"
-                    aria-expanded={picking === card.id}
-                    aria-label={`Seen it, ${card.title}`}
-                    onClick={() => setPicking(picking === card.id ? null : card.id)}
-                  >
-                    Seen it
-                  </button>
-                  <button className="quiet" aria-label={`Not interested, ${card.title}`} onClick={() => {
-                      setPicking(null);
-                      view.notInterested(card.id);
-                    }}>
-                    Not interested
-                  </button>
-                </div>
-                {picking === card.id && (
-                  <TapPicker
-                    label={`How was ${card.title}?`}
-                    onPick={(place) => {
-                      setPicking(null);
-                      view.seen(card.id, place);
-                    }}
-                  />
-                )}
-              </FilmCard>
-            ),
-          )}
-        </ul>
+        <FilmCards
+          items={items.slice(0, visible)}
+          list={list}
+          actions={[
+            { name: "+ Watchlist", primary: true, act: view.watchlist },
+            { name: "Seen it" },
+            { name: "Not interested", act: view.notInterested },
+          ]}
+          onSeen={view.seen}
+          onHidePremise={view.hidePremise}
+          onShowPremise={view.showPremise}
+        />
         <div ref={setEnd} className="end">
           {visible >= items.length && "That's all for now"}
         </div>
@@ -126,8 +90,18 @@ export function ForYou() {
     );
   }
 
+  // A phone pulls the list down instead.
+  const refresh = (
+    <button className="tool refresh" aria-label="Update the list" title="Update the list" disabled={loading || view.reloading} onClick={view.reload}>
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M20 12a8 8 0 1 1-2.5-5.8M20 3.5v4.7h-4.7" />
+      </svg>
+    </button>
+  );
+  const undo = (key: string) => bringBack(list, Number(key), () => view.undo(Number(key)));
+
   return (
-    <Frame current="for-you" left={top}>
+    <Frame current="for-you" left={top} note={<NoteBar note={loading ? null : note} onUndo={undo} />} right={refresh}>
       {loading ? page : <div ref={setList} className="feed">{page}</div>}
     </Frame>
   );

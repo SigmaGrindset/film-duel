@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { Choice, Sort } from "@/client/sort-state";
 import { Poster, posterUrl } from "./Poster";
+import { useKeys } from "./use-keys";
 
 /** The buttons ignore taps this long after a new film appears, so a double tap can't sort the next film by accident. */
 const QUIET_MS = 250;
@@ -40,8 +41,10 @@ export function QuickSort({ sort, notSaved, starting, onChoose, onUndo, onStartD
   const tap = (action: () => void) => () => {
     if (performance.now() >= quietUntil.current) action();
   };
+  const answer = (choice: Choice) => tap(() => film && onChoose(choice));
+  useKeys({ "1": answer("meh"), "2": answer("liked"), "3": answer("loved"), s: answer("skip"), z: tap(() => sort.history.length > 0 && onUndo()) });
   const answerButton = (choice: Choice, name: string, className: string) => (
-    <button className={className} disabled={!film} onClick={tap(() => onChoose(choice))}>
+    <button className={className} disabled={!film} onClick={answer(choice)}>
       {name}
     </button>
   );
@@ -78,7 +81,7 @@ export function QuickSort({ sort, notSaved, starting, onChoose, onUndo, onStartD
         <button className="quiet" disabled={sort.history.length === 0} onClick={tap(onUndo)}>
           Undo
         </button>
-        <button className="quiet" disabled={!film} onClick={tap(() => onChoose("skip"))}>
+        <button className="quiet" disabled={!film} onClick={answer("skip")}>
           Skip
         </button>
         {sort.sorted >= 10 && (
@@ -87,6 +90,9 @@ export function QuickSort({ sort, notSaved, starting, onChoose, onUndo, onStartD
           </button>
         )}
       </div>
+      <p className="keys" aria-hidden="true">
+        <kbd>1</kbd>meh<kbd>2</kbd>liked<kbd>3</kbd>loved<kbd>S</kbd>skip<kbd>Z</kbd>undo
+      </p>
     </div>
   );
 }

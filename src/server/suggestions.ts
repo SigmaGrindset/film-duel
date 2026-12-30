@@ -118,7 +118,7 @@ export async function cardsFor(email: string, picked: { id: number; matches: num
   const wanted = sortedIds(new Set(picked.flatMap((s) => [s.id, ...s.matches])));
   const [films, hidden] = await Promise.all([
     rowsOf(
-      `select id, title, extract(year from release_date)::int as year, poster_path, runtime, genres, imdb_rating, overview
+      `select id, title, extract(year from release_date)::int as year, poster_path, runtime, genres, imdb_id, imdb_rating, overview
        from films where id = any($1)`,
       [wanted],
     ),
@@ -129,7 +129,7 @@ export async function cardsFor(email: string, picked: { id: number; matches: num
   return picked.map((s): Card => {
     const f = byId.get(s.id)!;
     return {
-      id: f.id, title: f.title, year: f.year, posterPath: f.poster_path, runtime: f.runtime, genres: f.genres, imdbRating: f.imdb_rating,
+      id: f.id, title: f.title, year: f.year, posterPath: f.poster_path, runtime: f.runtime, genres: f.genres, imdbId: f.imdb_id, imdbRating: f.imdb_rating,
       premise: hiddenIds.has(f.id) ? null : premise(f.overview), matches: s.matches.map((id) => byId.get(id)!.title),
     };
   });

@@ -5,7 +5,11 @@ import { useSettings, logOutAndLeave } from "@/client/use-settings";
 import type { List } from "@/client/settings-store";
 import { MIN_RATING_CHOICES } from "@/taste/suggest";
 import { Frame } from "./Frame";
+import { bringBack } from "./in-place";
+import { NoteBar, useNotes } from "./NoteBar";
+import { createQuiet } from "./quiet";
 import { RestoreRow } from "./RestoreRow";
+import { ThemeChoice } from "./Theme";
 import { useLeaving } from "./use-leaving";
 
 const choiceName = (rating: number | null) => (rating === null ? "Off" : rating.toFixed(1));
@@ -16,30 +20,42 @@ export function Settings() {
   const { start: logOut, busy: loggingOut, failed: logOutFailed } = useLeaving(logOutAndLeave);
   const [page, setPage] = useState<HTMLElement | null>(null);
   const { loading, loaded, minRating } = view;
+  const hidden = view.hidden.filter((i) => !i.gone);
+  const unranked = view.unranked.filter((i) => !i.gone);
+  const watch = (list: List) =>
+    view[list].map((i) => ({ key: `${list} ${i.card.id}`, title: i.card.title, gone: i.gone, notSaved: i.notSaved, canUndo: true }));
+  const note = useNotes([...watch("hidden"), ...watch("unranked")], view.generation);
+  const [quiet] = useState(createQuiet);
+  /** The next film's Restore is then under the finger. */
+  const restore = (act: (id: number) => void, id: number) => {
+    quiet.start();
+    act(id);
+  };
+  const undo = (key: string) => {
+    const [from, id] = key.split(" ");
+    bringBack(page, Number(id), () => (from === "hidden" ? view.undoHidden : view.undoUnranked)(Number(id)));
+  };
 
   // A new read starts at the top.
   useEffect(() => {
     page?.scrollTo(0, 0);
   }, [page, view.generation]);
 
-  const part = (list: List, name: string, empty: string, rows: ReactNode[], count: number) => (
-    <section className="part">
-      {rows.length === 0 ? (
-        <p className="fold-empty">{empty}</p>
-      ) : (
-        <>
-          <button className="fold" aria-expanded={view.open[list]} onClick={() => view.toggle(list)}>
-            <span>{name}</span>
-            <span className="fold-count">{count}</span>
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </button>
-          {view.open[list] && <ul className="films">{rows}</ul>}
-        </>
-      )}
-    </section>
-  );
+  const part = (list: List, name: string, empty: string, rows: ReactNode[]) =>
+    rows.length === 0 ? (
+      <p className="fold-empty">{empty}</p>
+    ) : (
+      <>
+        <button className="fold" aria-expanded={view.open[list]} onClick={() => view.toggle(list)}>
+          <span>{name}</span>
+          <span className="fold-count">{rows.length}</span>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
+        {view.open[list] && <ul className="films">{rows}</ul>}
+      </>
+    );
 
   let top;
   if (loading) {
@@ -72,31 +88,33 @@ export function Settings() {
           </p>
           {view.ratingNotSaved && <p className="unsaved" role="alert">Not saved. Try again</p>}
         </section>
-        {part(
-          "hidden",
-          "Hidden films",
-          "No hidden films",
-          view.hidden.map((i) => (
-            <RestoreRow key={i.card.id} card={i.card} gone={i.gone} notSaved={i.notSaved} onRestore={() => view.restoreHidden(i.card.id)} onUndo={() => view.undoHidden(i.card.id)} />
-          )),
-          view.hidden.filter((i) => !i.gone).length,
-        )}
-        {part(
-          "unranked",
-          "Films you don't rank",
-          "You rank every film you've sorted",
-          view.unranked.map((i) => (
-            <RestoreRow key={i.card.id} card={i.card} gone={i.gone} notSaved={i.notSaved} onRestore={() => view.restoreUnranked(i.card.id)} onUndo={() => view.undoUnranked(i.card.id)} />
-          )),
-          view.unranked.filter((i) => !i.gone).length,
-        )}
+        <section className="part">
+          <h2 className="small-head">Films you took out</h2>
+          {part(
+            "hidden",
+            "Hidden films",
+            "No hidden films",
+            hidden.map((i) => (
+              <RestoreRow key={i.card.id} card={i.card} notSaved={i.notSaved} onRestore={() => restore(view.restoreHidden, i.card.id)} />
+            )),
+          )}
+          {part(
+            "unranked",
+            "Films you don't rank",
+            "You rank every film you've sorted",
+            unranked.map((i) => (
+              <RestoreRow key={i.card.id} card={i.card} notSaved={i.notSaved} onRestore={() => restore(view.restoreUnranked, i.card.id)} />
+            )),
+          )}
+        </section>
       </>
     );
   }
 
   return (
-    <Frame settings left={<h1>Settings</h1>} right={view.offline ? <span className="offline" role="status">Offline</span> : undefined}>
-      <div ref={setPage} className="feed settings">
+    <Frame settings left={<h1>Settings</h1>} note={<NoteBar note={loading ? null : note} onUndo={undo} />} right={view.offline ? <span className="offline" role="status">Offline</span> : undefined}>
+      <div ref={setPage} className="feed settings" onClickCapture={quiet.stop}>
+        <ThemeChoice />
         {top}
         <section className="part">
           <button className="quiet wide" disabled={loggingOut} onClick={logOut}>

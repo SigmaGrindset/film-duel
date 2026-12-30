@@ -359,14 +359,14 @@ describe("an open row", () => {
 });
 
 describe("Don't rank it", () => {
-  test("a slim row with Undo in place, saved as unranked with the film's tap, the ranking is not read again", async () => {
+  test("the film is gone with Undo, saved as unranked with the film's tap, the ranking is not read again", async () => {
     const { store, queue } = await opened();
     const before = gets();
     store.unrank(3);
     expect(rank(store, 3)).toMatchObject({ gone: "Film 3 isn't ranked any more. You can restore it in Settings", canUndo: true });
     await settled(queue);
     expect(puts()[0]).toMatchObject({ path: "/api/library/3", body: { state: "unranked", tap: "liked", skipped: false } });
-    // Only the taste is read again: the slim row keeps its place and its Undo.
+    // Only the taste is read again: the film keeps its place and its Undo.
     expect(gets()).toBe(before + 1);
     expect(rankIds(store)).toEqual([1, 2, 3, 4]);
     expect(rank(store, 3).gone).not.toBeNull();
@@ -398,7 +398,7 @@ describe("Don't rank it", () => {
     expect(rank(store, 3)).toMatchObject({ gone: null, notSaved: true });
   });
 
-  test("the next read of the ranking drops the slim row, as the film is not ranked", async () => {
+  test("the next read of the ranking drops the film, as it is not ranked", async () => {
     const { store, queue } = await opened();
     store.unrank(3);
     await settled(queue);
@@ -409,7 +409,7 @@ describe("Don't rank it", () => {
 });
 
 describe("I haven't seen it", () => {
-  test("a slim row without Undo, saved as none, and the duels forget the film", async () => {
+  test("the film is gone without Undo, saved as none, and the duels forget the film", async () => {
     const { store, queue } = await opened();
     store.remove(2);
     expect(rank(store, 2)).toMatchObject({ gone: "Film 2 is out of your films", canUndo: false });
@@ -428,7 +428,7 @@ describe("I haven't seen it", () => {
 });
 
 describe("Unsorted", () => {
-  test("an answer makes a slim row in place with the texts used elsewhere, and the ranking has the film", async () => {
+  test("an answer makes the film gone with the texts used elsewhere, and the ranking has the film", async () => {
     const { store, queue } = await opened();
     store.sortUnsorted(11, "loved");
     expect(store.getView().unsorted.find((i) => i.card.id === 11)!.gone).toBe("You loved Film 11");
@@ -488,7 +488,7 @@ describe("Unsorted", () => {
     expect(store.getView().unsorted.find((i) => i.card.id === 11)).toMatchObject({ gone: null, notSaved: true });
   });
 
-  test("slim rows stay when the lists are read again for another film", async () => {
+  test("films that are gone stay in the items when the lists are read again for another film", async () => {
     const { store, queue } = await opened();
     store.sortUnsorted(11, "loved");
     await settled(queue);

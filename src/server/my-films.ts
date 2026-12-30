@@ -4,8 +4,9 @@ import { getPool } from "./db";
 import { loadRanked } from "./library";
 
 export type MyFilms = {
-  ranking: (FilmTile & { tap: Tap; imdbRating: number | null })[];
-  unsorted: (FilmTile & { skipped: boolean })[];
+  ranking: (FilmTile & { tap: Tap; imdbId: string | null; imdbRating: number | null })[];
+  /** Without the rating: these are not judged yet. */
+  unsorted: (FilmTile & { skipped: boolean; imdbId: string | null })[];
   taste: string[];
 };
 
@@ -15,8 +16,8 @@ export async function loadMyFilms(email: string): Promise<MyFilms> {
   const ranked = await loadRanked(email);
   const ids = ranked.map((f) => f.id);
 
-  const films = await pool.query<FilmTile & { imdbRating: number | null; genres: string[] }>(
-    `select id, title, extract(year from release_date)::int as year, poster_path as "posterPath", imdb_rating as "imdbRating", genres
+  const films = await pool.query<FilmTile & { imdbId: string | null; imdbRating: number | null; genres: string[] }>(
+    `select id, title, extract(year from release_date)::int as year, poster_path as "posterPath", imdb_id as "imdbId", imdb_rating as "imdbRating", genres
      from films where id = any($1)`,
     [ids],
   );
@@ -28,8 +29,8 @@ export async function loadMyFilms(email: string): Promise<MyFilms> {
   const facts = new Map<number, Facts>(films.rows.map((f) => [f.id, { genres: f.genres, year: f.year, directors: [] }]));
   for (const c of credits.rows) facts.get(c.film_id)!.directors.push(c.name);
 
-  const unsorted = await pool.query<FilmTile & { skipped: boolean }>(
-    `select f.id, f.title, extract(year from f.release_date)::int as year, f.poster_path as "posterPath", l.skipped
+  const unsorted = await pool.query<FilmTile & { skipped: boolean; imdbId: string | null }>(
+    `select f.id, f.title, extract(year from f.release_date)::int as year, f.poster_path as "posterPath", f.imdb_id as "imdbId", l.skipped
      from library l join films f on f.id = l.film_id
      where l.owner_email = $1 and l.state = 'unsorted'
      order by l.skipped desc, f.imdb_votes desc nulls last, f.id`,
@@ -39,7 +40,7 @@ export async function loadMyFilms(email: string): Promise<MyFilms> {
   return {
     ranking: ranked.map((r) => {
       const f = byId.get(r.id)!;
-      return { id: f.id, title: f.title, year: f.year, posterPath: f.posterPath, tap: r.tap, imdbRating: f.imdbRating };
+      return { id: f.id, title: f.title, year: f.year, posterPath: f.posterPath, tap: r.tap, imdbId: f.imdbId, imdbRating: f.imdbRating };
     }),
     unsorted: unsorted.rows,
     taste: profile(ranked, facts),

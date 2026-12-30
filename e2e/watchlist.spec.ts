@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { getPool } from "@/server/db";
 import { setPlace, type Place } from "@/server/library";
 import { fake, NOTHING } from "../scripts/fake-services";
-import { openTab, expect, expectNoSidewaysScroll, freshOwner, liked, lovedFilms, owner, test } from "./helpers";
+import { afterNewFilm, openTab, expect, expectNoSidewaysScroll, freshOwner, liked, lovedFilms, note, owner, test, undo } from "./helpers";
 
 const watchlist = { state: "watchlist", tap: null, skipped: false } as const;
 const articles = (page: Page) => page.getByRole("article");
@@ -54,7 +54,7 @@ test("the list is newest first, with Watched and Remove, and no switch without a
 test("the switch changes the order: best match first, equal scores newest first, and back", async ({ page }) => {
   await freshOwner(page);
   const made = (id: number, score: number, day: number) => ({
-    id, title: `Made up ${id}`, year: 2001, posterPath: null, runtime: 100, genres: ["Drama"], imdbRating: 7.4, premise: null, matches: [],
+    id, title: `Made up ${id}`, year: 2001, posterPath: null, runtime: 100, genres: ["Drama"], imdbId: "tt0000001", imdbRating: 7.4, premise: null, matches: [],
     score, addedAt: `2026-01-0${day}T10:00:00.000Z`,
   });
   await page.route("**/api/watchlist", (route) =>
@@ -76,44 +76,43 @@ test("the switch changes the order: best match first, equal scores newest first,
   expect(await titles(page)).toEqual(["Made up 1", "Made up 2", "Made up 3", "Made up 4"]);
 });
 
-test("Watched opens Meh, Liked, Loved and Skip in the card; Loved makes a row, and the film is Loved in the database", async ({ page }) => {
+test("Watched asks Meh, Liked, Loved or Skip in place of the buttons; Loved takes the card away, and the film is Loved in the database", async ({ page }) => {
   await onWatchlist(page, [1, 2, 3]);
   await page.goto("/watchlist");
   const mine = card(page, "Film 2");
   const watched = button(mine, "Watched");
   await expect(watched).toHaveAttribute("aria-expanded", "false");
   await watched.click();
-  await expect(watched).toHaveAttribute("aria-expanded", "true");
   for (const name of ["Meh", "Liked", "Loved", "Skip"]) await expect(mine.getByRole("button", { name, exact: true })).toBeVisible();
-  await watched.click();
+  await expect(watched).toHaveCount(0);
+  await afterNewFilm(page);
+  await button(mine, "Cancel").click();
   await expect(mine.getByRole("button", { name: "Loved", exact: true })).toHaveCount(0);
+  await afterNewFilm(page);
   await watched.click();
+  await afterNewFilm(page);
   await mine.getByRole("button", { name: "Loved", exact: true }).click();
-  await expect(page.getByText("You loved Film 2")).toBeVisible();
+  await expect(note(page)).toContainText("You loved Film 2");
   await expect(card(page, "Film 2")).toHaveCount(0);
   expect(await titles(page)).toEqual(["Film 3", "Film 1"]);
   await expect.poll(() => row(2)).toMatchObject({ state: "sorted", tap: "loved", skipped: false });
-  // The row is gone at the next load, and the film is not on the list.
+  // The message is gone at the next load, and the film is not on the list.
   await openTab(page, "For you");
   await openTab(page, "Watchlist");
   await expect(articles(page)).toHaveCount(2);
-  await expect(page.getByText("You loved Film 2")).toHaveCount(0);
+  await expect(note(page)).toHaveCount(0);
 });
 
-test("Remove makes a row in the same place, and Undo brings the card back in its place with its old date", async ({ page }) => {
+test("Remove takes the card away, and Undo brings it back in its place with its old date", async ({ page }) => {
   await onWatchlist(page, [1, 2, 3]);
   const before = (await row(2)).added_at;
   await page.goto("/watchlist");
   await expect(articles(page)).toHaveCount(3);
   await button(card(page, "Film 2"), "Remove").click();
-  await expect(page.getByText("Film 2 is off your watchlist")).toBeVisible();
+  await expect(note(page)).toContainText("Film 2 is off your watchlist");
+  expect(await titles(page)).toEqual(["Film 3", "Film 1"]);
   await expect.poll(() => row(2)).toMatchObject({ state: "none" });
-  // The row stands between the two cards that were around it.
-  const order = await page.locator(".films > li").evaluateAll((items) => items.map((li) => li.textContent?.slice(0, 20)));
-  expect(order[0]).toContain("Film 3");
-  expect(order[1]).toContain("Film 2 is off");
-  expect(order[2]).toContain("Film 1");
-  await button(page, "Undo, Film 2").click();
+  await undo(page).click();
   await expect(card(page, "Film 2")).toBeVisible();
   expect(await titles(page)).toEqual(["Film 3", "Film 2", "Film 1"]);
   await expect.poll(async () => (await row(2)).state).toBe("watchlist");
@@ -122,6 +121,55 @@ test("Remove makes a row in the same place, and Undo brings the card back in its
   await page.reload();
   await expect(articles(page)).toHaveCount(3);
   expect(await titles(page)).toEqual(["Film 3", "Film 2", "Film 1"]);
+});
+
+test("the next film's buttons are where the pressed ones were, and the last film gone says the list is empty, with Undo", async ({ page }) => {
+  await onWatchlist(page, [1, 2, 3, 4, 5]);
+  await page.goto("/watchlist");
+  await expect(articles(page)).toHaveCount(5);
+  const y = (await button(card(page, "Film 5"), "Remove").boundingBox())!.y;
+  for (const id of [5, 4, 3, 2]) {
+    await button(card(page, `Film ${id}`), "Remove").click();
+    await expect(card(page, `Film ${id}`)).toHaveCount(0);
+    expect((await button(card(page, `Film ${id - 1}`), "Remove").boundingBox())!.y).toBeCloseTo(y, 0);
+    await afterNewFilm(page);
+  }
+  await button(card(page, "Film 1"), "Remove").click();
+  await expect(page.getByText("Your watchlist is empty")).toBeVisible();
+  await undo(page).click();
+  await expect(card(page, "Film 1")).toBeVisible();
+  await expect(note(page)).toContainText("Film 1 is back");
+});
+
+test("at the end of the list the next film's buttons are still in the same place, and after the last film nothing is under the finger", async ({ page }) => {
+  await onWatchlist(page, [1, 2, 3, 4]);
+  await page.goto("/watchlist");
+  await expect(articles(page)).toHaveCount(4);
+  const list = page.locator(".feed");
+  await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const remove = (id: number) => button(card(page, `Film ${id}`), "Remove");
+  // The list is newest first, so Film 2 is the last but one. It is pressed where it is, as a finger would.
+  const box = (await remove(2).boundingBox())!;
+  const press = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await press();
+  await expect(card(page, "Film 2")).toHaveCount(0);
+  expect((await remove(1).boundingBox())!.y).toBeCloseTo(box.y, 0);
+  await afterNewFilm(page);
+  await press();
+  await expect(card(page, "Film 1")).toHaveCount(0);
+  await afterNewFilm(page);
+  // The films left are in view, and the tabs can be tapped.
+  await expect(remove(3)).toBeInViewport({ ratio: 1 });
+  await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: "For you" }).click({ trial: true });
+  // Pressed once more: there is no film there now.
+  await press();
+  await page.waitForTimeout(300);
+  expect(await titles(page)).toEqual(["Film 4", "Film 3"]);
+  // Back at the top the list ends where its films end.
+  await list.evaluate((el) => el.scrollTo(0, 0));
+  await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(80);
+  await undo(page).click();
+  await expect(card(page, "Film 1")).toBeInViewport();
 });
 
 test("a film added in For you is on the watchlist when that tab is tapped right after", async ({ page }) => {
@@ -154,7 +202,7 @@ test("a very long title does not make the page scroll sideways", async ({ page }
   await freshOwner(page);
   const long = "Supercalifragilisticexpialidocious".repeat(5);
   await page.route("**/api/watchlist", (route) =>
-    route.fulfill({ json: { cards: [{ id: 1, title: long, year: 2001, posterPath: null, runtime: 100, genres: ["Drama"], imdbRating: 7.4, premise: null, matches: [], score: 0, addedAt: "2026-01-01T10:00:00.000Z" }] } }),
+    route.fulfill({ json: { cards: [{ id: 1, title: long, year: 2001, posterPath: null, runtime: 100, genres: ["Drama"], imdbId: "tt0000001", imdbRating: 7.4, premise: null, matches: [], score: 0, addedAt: "2026-01-01T10:00:00.000Z" }] } }),
   );
   await page.goto("/watchlist");
   await expect(articles(page)).toHaveCount(1);
@@ -250,14 +298,15 @@ test.describe("Add a film", () => {
     await page.goBack();
     await expect(page.getByText("Adding Film 4")).toBeVisible();
     await expect(card(page, "Film 4")).toHaveCount(0);
-    // A slim row and an open picker are on screen when the film arrives.
+    // A message and an open question are on screen when the film arrives.
     await button(card(page, "Film 1"), "Remove").click();
+    await afterNewFilm(page);
     await button(card(page, "Film 2"), "Watched").click();
     release();
     await expect(card(page, "Film 4")).toBeVisible();
     await expect(page.getByText("Adding Film 4")).toHaveCount(0);
     expect(await titles(page)).toEqual(["Film 4", "Film 2"]);
-    await expect(page.getByText("Film 1 is off your watchlist")).toBeVisible();
+    await expect(note(page)).toContainText("Film 1 is off your watchlist");
     await expect(card(page, "Film 2").getByRole("button", { name: "Loved", exact: true })).toBeVisible();
   });
 
@@ -380,7 +429,7 @@ test.describe("Add a film", () => {
     await expect(page.getByText("Couldn't add")).toHaveCount(0);
     await expect.poll(() => row(4)).toMatchObject({ state: "sorted", tap: "loved" });
     // Undo works as after Watched.
-    await button(page, "Undo, Film 4").click();
+    await undo(page).click();
     await expect(card(page, "Film 4")).toBeVisible();
     await expect.poll(async () => (await row(4)).state).toBe("watchlist");
   });

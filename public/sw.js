@@ -3,7 +3,7 @@
 // answers and logins must always come from the server.
 
 // Change the name when the offline page or the icons change, so the phone stores them again.
-const CACHE = "film-duel-offline-1";
+const CACHE = "film-duel-offline-2";
 const ICONS = ["/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon-maskable-512.png"];
 
 self.addEventListener("install", (event) => {

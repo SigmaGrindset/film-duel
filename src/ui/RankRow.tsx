@@ -1,7 +1,7 @@
 import type { Tap } from "@/taste/types";
 import type { RankItem } from "@/client/my-films-store";
+import { ImdbLink } from "./ImdbLink";
 import { Poster } from "./Poster";
-import { SlimRow } from "./SlimRow";
 import { TapPicker } from "./TapPicker";
 
 export const answerName: Record<Tap, string> = { meh: "Meh", liked: "Liked", loved: "Loved" };
@@ -14,32 +14,35 @@ type Props = {
   /** The question before "I haven't seen it" is showing. */
   asking: boolean;
   onToggle(): void;
+  /** Also called with the answer the film has already. */
   onAnswer(tap: Tap): void;
   onUnrank(): void;
   onAsk(): void;
   onCancel(): void;
   onRemove(): void;
-  onUndo(): void;
 };
 
-/** One film in the ranking: a compact row that is one button. It opens its options in place. */
-export function RankRow({ item, number, open, asking, onToggle, onAnswer, onUnrank, onAsk, onCancel, onRemove, onUndo }: Props) {
-  const { card, tap, gone, notSaved } = item;
-  if (gone) return <SlimRow text={gone} title={card.title} notSaved={notSaved} onUndo={item.canUndo ? onUndo : undefined} />;
+/** One film in the ranking: a compact row that opens its options in place. The button lies over the whole row, and only the IMDb link is above it, at the end of the row, so a tap in the middle opens the row. */
+export function RankRow({ item, number, open, asking, onToggle, onAnswer, onUnrank, onAsk, onCancel, onRemove }: Props) {
+  const { card, tap, notSaved } = item;
   return (
-    <li className="rank">
-      <button className="rank-row" aria-expanded={open} aria-label={`${number}. ${card.title}, ${answerName[tap]}`} onClick={onToggle}>
+    <li className="rank" data-film={card.id}>
+      <div className="rank-line">
+        <button className="rank-row" aria-expanded={open} aria-label={`${number}. ${card.title}, ${answerName[tap]}`} onClick={onToggle} />
         <span className="num" aria-hidden="true">{number}</span>
         <Poster film={card} lazy />
-        <span className="rank-info" aria-hidden="true">
-          <span className="rank-title">{card.title}</span>
-          <span className="rank-sub">{[card.year, card.imdbRating === null ? null : `IMDb ${card.imdbRating.toFixed(1)}`].filter(Boolean).join(" · ")}</span>
-        </span>
-        <span className={`mark ${tap}`} aria-hidden="true">{answerName[tap]}</span>
-      </button>
+        <div className="rank-info">
+          <span className="rank-title" aria-hidden="true">{card.title}</span>
+          <span className="rank-sub">
+            {card.year}
+            <span className={`mark ${tap}`} aria-hidden="true">{answerName[tap]}</span>
+          </span>
+        </div>
+        {card.imdbId && <ImdbLink film={{ ...card, imdbRating: card.imdbRating ?? undefined }} />}
+      </div>
       {notSaved && <p className="unsaved" role="alert">Not saved. Try again</p>}
       {open && !asking && (
-        <TapPicker label={`How was ${card.title}?`} current={tap} skip={false} onPick={(place) => (place.tap === tap ? onToggle() : onAnswer(place.tap!))}>
+        <TapPicker label={`How was ${card.title}?`} current={tap} skip={false} onPick={(place) => onAnswer(place.tap!)}>
           <button className="quiet" onClick={onUnrank}>
             Don&apos;t rank it
           </button>

@@ -9,7 +9,7 @@ export default function OfflinePage() {
     <main className="front">
       <div>
         <h1>You&apos;re offline</h1>
-        <p>Film Duel needs a connection. Duel answers you already gave are kept on this phone and sent when you&apos;re back online.</p>
+        <p>Film Duel needs a connection. Duel answers you already gave are kept on this device and sent when you&apos;re back online.</p>
         <TryAgain />
       </div>
     </main>

@@ -247,7 +247,7 @@ describe("the cards", () => {
     const { cards } = await loadSuggestions(me);
     expect(cards[0]).toEqual({
       id: expect.any(Number), title: expect.stringMatching(/^Film \d+$/), year: 2000, posterPath: expect.stringMatching(/^\/poster\d+\.jpg$/),
-      runtime: expect.any(Number), genres: ["Drama"], imdbRating: expect.any(Number), premise: expect.stringMatching(/^The story of film \d+\.$/),
+      runtime: expect.any(Number), genres: ["Drama"], imdbId: expect.stringMatching(/^tt\d{7}$/), imdbRating: expect.any(Number), premise: expect.stringMatching(/^The story of film \d+\.$/),
       matches: expect.any(Array),
     });
     expect(cards.map((c) => c.id)).not.toContain(9002); // Balkan
@@ -267,7 +267,7 @@ describe("the cards", () => {
     expect(all.cards.length).toBeGreaterThan(normal.cards.length);
     expect(all.cards.some((c) => (c.imdbRating as number) < 7)).toBe(true);
     expect(all.cards.find((c) => c.id === 9001)).toEqual({
-      id: 9001, title: "Film 9001", year: 2000, posterPath: null, runtime: null, genres: ["Drama"], imdbRating: null, premise: null, matches: ["Film 2"],
+      id: 9001, title: "Film 9001", year: 2000, posterPath: null, runtime: null, genres: ["Drama"], imdbId: null, imdbRating: null, premise: null, matches: ["Film 2"],
     });
   });
 

@@ -10,7 +10,7 @@ import { pageQueue, type SaveQueue } from "./save-queue";
 import { sortStore, type Left } from "./sort-store";
 
 export type Part = "ranking" | "taste" | "unsorted";
-/** A film in the ranking. `tap` is its answer on screen. `gone`: what became of it ("Arrival isn't ranked any more"), and a slim row says so. */
+/** A film in the ranking. `tap` is its answer on screen. `gone`: what became of it ("Arrival isn't ranked any more"), which a message says. */
 export type RankItem = Changeable & { card: MyFilms["ranking"][number]; tap: Tap; canUndo: boolean };
 /** A film not sorted yet. `skipped`: the owner skipped it in the quick sort. */
 export type UnsortedItem = Changeable & { card: MyFilms["unsorted"][number]; skipped: boolean };
@@ -56,8 +56,8 @@ const sortedPlace = (tap: Tap): Place => ({ state: "sorted", tap, skipped: false
 /**
  * My films. It loads when the tab shows, and each time it is shown again, with a loading state until the fresh lists
  * are there. An answer shows at once and is saved in the background through `queue`, shared with the other screens. When
- * saves are done the ranking and the taste are read again, and the film moves to its place. Slim rows ("isn't ranked any
- * more", "You loved X") stay until the ranking is read again, or until the screen is opened again for Unsorted.
+ * saves are done the ranking and the taste are read again, and the film moves to its place. Films with `gone` ("isn't ranked
+ * any more", "You loved X") stay in the lists, for Undo, until the ranking is read again, or until the screen is opened again for Unsorted.
  */
 export function createMyFilmsStore(queue: SaveQueue, adds: AddStore, others: Others) {
   let view = emptyView;
@@ -119,8 +119,8 @@ export function createMyFilmsStore(queue: SaveQueue, adds: AddStore, others: Oth
   }
 
   /**
-   * Reads again once no save is running. The taste is always taken. The ranking is only when asked (`ranking`), so a slim
-   * row for a film just taken out keeps its place and its Undo. Films new in Unsorted go on top, and the rest stays as it is.
+   * Reads again once no save is running. The taste is always taken. The ranking is only when asked (`ranking`), so a film
+   * just taken out keeps its place and its Undo. Films new in Unsorted go on top, and the rest stays as it is.
    */
   async function refresh(ranking: boolean) {
     if (!shown || view.loading) return;

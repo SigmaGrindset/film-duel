@@ -10,7 +10,7 @@ export const hiddenPlace: Place = { state: "hidden", tap: null, skipped: false }
 /** Where Undo sends a film in For you: as if it had never been answered. */
 export const nonePlace: Place = { state: "none", tap: null, skipped: false };
 
-/** What the slim row says after "Seen it" or "Watched". */
+/** What the message says after "Seen it" or "Watched". */
 export const seenText = (name: string, place: Place) => {
   if (place.skipped || !place.tap) return `You've seen ${name}. Sort it later in My films`;
   return place.tap === "meh" ? `${name} was meh` : `You ${place.tap} ${name}`;
@@ -23,7 +23,7 @@ export const saveFilm = (id: number, place: Place, undo = false) =>
 /** A film on a list screen: what the owner did with it since the list loaded. */
 export type Changeable = {
   card: { id: number };
-  /** What happened to the film ("Arrival is on your watchlist"). The card is replaced by a slim row saying it. Null: the card shows. */
+  /** What happened to the film ("Arrival is on your watchlist"). The card leaves the list and a message says it. Null: the card shows. */
   gone: string | null;
   premiseHidden: boolean;
   /** The last save for this film failed, and the card is as the server has it. */

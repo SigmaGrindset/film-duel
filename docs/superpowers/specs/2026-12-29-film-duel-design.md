@@ -54,14 +54,22 @@ They want something they will use often. That makes speed and low effort matter 
 
 ## Screens
 
-Four tabs at the bottom: **Duel**, **For you**, **Watchlist**, **My films**. The app opens on Duel **(call)**.
+Four tabs: **Duel**, **For you**, **Watchlist**, **My films**. They are at the bottom of a phone and in a column at the side of a computer. The app opens on Duel **(call)**.
+
+On every screen:
+
+- The page is never wider than 720 pixels, and several films fit on one screen.
+- An answered film leaves the list, and the next film's buttons are exactly where the pressed ones were, so nobody has to scroll or aim again.
+- What just happened, with **Undo**, is said in the top row, never inside the list: for 8 seconds on a phone, where it covers the title, and until the next answer on a computer. Undo can be pressed again for the film before it.
+- Where the IMDb rating shows, it is a link to the film's IMDb page. Unsorted films have the link without the rating.
+- Dark at first, with a switch to light in the top row. Settings also has "Same as device". The choice is kept on each device.
 
 ### Quick sort
 
 It takes the place of Duel until all 210 films are sorted or the owner chooses to start dueling.
 
-- One film at a time, best known first **(call)**: poster, title, year. Buttons: **Meh**, **Liked**, **Loved**, and a small **Skip**. Undo goes back one film.
-- The IMDb rating is hidden here and in duels, so it does not sway the answer.
+- One film at a time, best known first **(call)**: poster, title, year. Buttons: **Meh**, **Liked**, **Loved**, and a small **Skip**. Undo goes back one film. On a keyboard: 1, 2, 3, S and Z.
+- The IMDb rating and its link are left out here and in duels, so they do not sway the answer.
 - Shows progress ("43/210") and a running count ("Loved: 34"). There is no target number: the owner finds it hard to separate favourites from films they really love, so Loved is for all of those, and duels find the top ones.
 - Can be left and resumed at any point. Skipped films wait in My films as "Unsorted" and stay out of duels.
 - Dueling unlocks at 10 sorted films, and suggestions at 5 loved films **(call)**.
@@ -77,19 +85,19 @@ What the taps mean:
 
 ### Duel
 
-- Two posters with title and year. Tap the better one, or **Can't decide**. A small Undo reverses the last answer.
+- Two posters with title and year. Tap the better one, or **Can't decide**. A small Undo reverses the last answer. On a keyboard: the left, right and down arrows, and Z.
 - The next pair appears immediately. Load upcoming pairs and posters ahead, and save answers in the background with retries. Each answer has an ID made on the phone, so a retry never counts twice.
 - There is no end point or daily quota **(call)**.
 
 ### For you
 
 - A list of cards, best first, 20 at a time.
-- Each card shows: poster, title, year, length, genres, IMDb rating, premise, and "Matches 6 favourites". Tapping that line shows the names. They stay hidden because a list of twist films is itself a hint.
+- Each card shows: poster, title, year, length, genres, IMDb rating, premise, and "Matches 6 favourites". Tapping that line shows the names. They stay hidden because a list of twist films is itself a hint. The card shows three lines of the premise, and **More** opens the rest and the button to hide it. Closed cards are all equally tall.
 - Buttons: a large **+ Watchlist**, and smaller **Seen it** and **Not interested**.
-- **Seen it** asks for Meh, Liked, Loved or Skip on the card, then the film joins the duels.
+- **Seen it** asks for Meh, Liked, Loved or Skip in place of the buttons, then the film joins the duels.
 - **Not interested** hides the film for good. All three can be undone straight away, and hidden films can be restored from Settings.
 - A minimum IMDb rating, 7.0 by default because the owner almost never picks a film below that. Settings can change it or turn it off, for example for a night of bad films with friends. While it is on, films without a rating are hidden too.
-- The order refreshes when the tab is opened or pulled down, not while scrolling.
+- The order refreshes when the tab is opened, when it is pulled down, or with a button for a mouse, not while scrolling.
 
 ### Watchlist
 
@@ -107,7 +115,7 @@ What the taps mean:
 
 ### Settings
 
-Hidden and unranked films (both can be restored), the minimum rating, log out, and the credits TMDB and IMDb require.
+Dark or light, the minimum rating, hidden and unranked films (both can be restored), log out, and the credits TMDB and IMDb require.
 
 ## How it works
 

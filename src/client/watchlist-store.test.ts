@@ -7,7 +7,7 @@ import { createSaveQueue } from "./save-queue";
 import { createWatchlistStore } from "./watchlist-store";
 
 const card = (id: number, extra: Partial<WatchlistCard> = {}): WatchlistCard => ({
-  id, title: `Film ${id}`, year: 2000, posterPath: null, runtime: 100, genres: ["Drama"], imdbRating: 7.5, premise: "A story.", matches: [],
+  id, title: `Film ${id}`, year: 2000, posterPath: null, runtime: 100, genres: ["Drama"], imdbId: null, imdbRating: 7.5, premise: "A story.", matches: [],
   addedAt: new Date(Date.UTC(2026, 0, 30 - id)).toISOString(), score: 0, ...extra,
 });
 
@@ -176,7 +176,7 @@ describe("the order", () => {
 });
 
 describe("answers", () => {
-  test("Watched makes a slim row at once, saves the answer, and the row says what it was", async () => {
+  test("Watched makes the film gone at once, saves the answer, and says what it was", async () => {
     const { store } = await opened();
     store.seen(2, loved as never);
     expect(item(store, 2).gone).toBe("You loved Film 2");
@@ -211,7 +211,7 @@ describe("answers", () => {
     expect(puts()[1]).toMatchObject({ path: "/api/library/2", body: { ...watchlist, undo: true } });
   });
 
-  test("the slim rows are gone at the next load", async () => {
+  test("films that are gone are not in the items after the next load", async () => {
     const { store } = await opened();
     store.remove(2);
     await vi.waitFor(() => expect(puts()).toHaveLength(1));
@@ -317,7 +317,7 @@ describe("a film added as seen that is on the watchlist screen", () => {
   const film = { id: 1, title: "Film 1" };
   const post = (at = 0) => requests.filter((r) => r.method === "POST")[at];
 
-  test("its card becomes the same slim row as after Watched, in place, and Undo works", async () => {
+  test("its card is gone as after Watched, and Undo works", async () => {
     const adds = createAddStore();
     const { store } = await opened(createSaveQueue(() => {}), adds);
     const done = adds.add(film, loved as never);
@@ -399,7 +399,7 @@ describe("a film added as seen that is on the watchlist screen", () => {
     return { store, adds };
   }
 
-  test("an add that finished while the list was loading and then failed shows the older list with the slim row", async () => {
+  test("an add that finished while the list was loading and then failed shows the older list with the film gone", async () => {
     const adds = createAddStore();
     const { store } = await opened(createSaveQueue(() => {}), adds);
     store.hide();
@@ -416,7 +416,7 @@ describe("a film added as seen that is on the watchlist screen", () => {
     expect(ids(store)).toEqual([1, 2, 3]);
   });
 
-  test("an add that finished while the tab was not shown, then a failed load: the older list has the slim row, and Undo works", async () => {
+  test("an add that finished while the tab was not shown, then a failed load: the older list has the film gone, and Undo works", async () => {
     const { store } = await addedWhileAway();
     getFails = "offline";
     store.show();
@@ -444,7 +444,7 @@ describe("a film added as seen that is on the watchlist screen", () => {
     expect(item(store, 1).gone).toBeNull();
   });
 
-  test("a note is used once: without Undo the slim row is still there after a second failed load", async () => {
+  test("a note is used once: without Undo the film is still gone after a second failed load", async () => {
     const { store } = await addedWhileAway();
     getFails = "offline";
     store.show();
@@ -455,7 +455,7 @@ describe("a film added as seen that is on the watchlist screen", () => {
     expect(item(store, 1).gone).toBe("You loved Film 1");
   });
 
-  test("a load that works follows the list: an add done before it was asked for does not turn its card into a slim row", async () => {
+  test("a load that works follows the list: an add done before it was asked for does not make its card gone", async () => {
     const { store } = await addedWhileAway();
     // Put back on the watchlist in another way, so the list holds the card.
     store.show();

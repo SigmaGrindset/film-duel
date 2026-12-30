@@ -71,7 +71,7 @@ export function createWatchlistStore(queue: SaveQueue, adds: AddStore) {
     } catch (error) {
       if (!shown || mine !== loads || leaving(error)) return;
       // Keep the older list when there is one, and what was added as seen since is not on it.
-      // A note is used once: the slim row lives in the items now, and Undo must not be undone by the next failed load.
+      // A note is used once: `gone` is in the items now, and Undo must not be undone by the next failed load.
       if (view.loaded) {
         set({ loading: false, offline: true });
         for (const [id, { place }] of unseen) seenByAdd(id, place);
@@ -90,7 +90,7 @@ export function createWatchlistStore(queue: SaveQueue, adds: AddStore) {
     if (unmerged.size > 0) void merge();
   }
 
-  /** A film was added as seen, so its card (or slim row) on screen says so, as after "Watched". */
+  /** A film was added as seen, so its card leaves the list and a message says so, as after "Watched". */
   function seenByAdd(id: number, place: Place) {
     if (view.items.some((i) => i.card.id === id)) changes.settle(id, { gone: seenText(title(id), place) });
   }
@@ -108,7 +108,7 @@ export function createWatchlistStore(queue: SaveQueue, adds: AddStore) {
     }
     if (!shown) return;
     const cards = fresh.cards.filter((c) => wanted.includes(c.id));
-    // A film that was removed and then added again has a slim row, which the new card replaces.
+    // A film that was removed and then added again is still in the items as gone, and the new card replaces it.
     const stale = (i: Item) => i.gone !== null && cards.some((c) => c.id === i.card.id);
     const present = new Set(view.items.filter((i) => !stale(i)).map((i) => i.card.id));
     const news = cards.filter((c) => !present.has(c.id)).map((card): Item => ({ card, gone: null, premiseHidden: false, notSaved: false }));

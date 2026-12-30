@@ -1,22 +1,17 @@
 import type { FilmTile, Tap } from "@/taste/types";
 import { Poster } from "./Poster";
 import { answerName } from "./RankRow";
-import { SlimRow } from "./SlimRow";
 
 type Props = {
   card: FilmTile & { tap?: Tap };
-  /** What became of the film after Restore; a slim row says it. */
-  gone: string | null;
   notSaved: boolean;
   onRestore(): void;
-  onUndo(): void;
 };
 
 /** A film in Settings that can be restored: a hidden one, or one taken out of the ranking (which shows its answer in words). */
-export function RestoreRow({ card, gone, notSaved, onRestore, onUndo }: Props) {
-  if (gone) return <SlimRow text={gone} title={card.title} notSaved={notSaved} onUndo={onUndo} />;
+export function RestoreRow({ card, notSaved, onRestore }: Props) {
   return (
-    <li className="rank restorable">
+    <li className="rank restorable" data-film={card.id}>
       <div className="restore-row">
         <Poster film={card} lazy />
         <div className="rank-info">

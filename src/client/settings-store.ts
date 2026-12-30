@@ -7,7 +7,7 @@ import { createChanges, hiddenPlace, leaving, nonePlace, readWhenIdle, saveFilm,
 import { pageQueue, type SaveQueue } from "./save-queue";
 import { sortStore } from "./sort-store";
 
-/** A hidden film. `gone`: what became of it ("may be suggested again"), and a slim row says so. */
+/** A hidden film. `gone`: what became of it ("may be suggested again"), which a message says. */
 export type HiddenItem = Changeable & { card: Settings["hidden"][number] };
 /** A film taken out of the ranking, with the answer it had. */
 export type UnrankedItem = Changeable & { card: Settings["unranked"][number] };
@@ -52,8 +52,8 @@ const unrankedPlace = (tap: Tap): Place => ({ state: "unranked", tap, skipped: f
 /**
  * Settings. It loads when the page shows, and each time it is shown again, with a loading state until the fresh data
  * is there. The rating and Restore show at once and are saved in the background through `queue`, shared with the other
- * screens. A save that failed puts the screen back to what the server last accepted. Slim rows stay until the page is
- * opened again.
+ * screens. A save that failed puts the screen back to what the server last accepted. Films with `gone` stay in the lists,
+ * for Undo, until the page is opened again.
  */
 export function createSettingsStore(queue: SaveQueue, others: Others) {
   let view = emptyView;
