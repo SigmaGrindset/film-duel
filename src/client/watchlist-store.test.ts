@@ -312,3 +312,95 @@ describe("films added from the search", () => {
     expect(gets).toBe(before);
   });
 });
+
+describe("a film added as seen that is on the watchlist screen", () => {
+  const film = { id: 1, title: "Film 1" };
+  const post = (at = 0) => requests.filter((r) => r.method === "POST")[at];
+
+  test("its card becomes the same slim row as after Watched, in place, and Undo works", async () => {
+    const adds = createAddStore();
+    const { store } = await opened(createSaveQueue(() => {}), adds);
+    const done = adds.add(film, loved as never);
+    await flush();
+    post().ok({ result: "added" });
+    await done;
+    expect(item(store, 1)).toMatchObject({ gone: "You loved Film 1", notSaved: false });
+    expect(ids(store)).toEqual([1, 2, 3]);
+    store.undo(1);
+    expect(item(store, 1).gone).toBeNull();
+    await vi.waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ path: "/api/library/1", body: { ...watchlist, undo: true } });
+  });
+
+  test("a skip says so, like Watched with Skip", async () => {
+    const adds = createAddStore();
+    const { store } = await opened(createSaveQueue(() => {}), adds);
+    const done = adds.add(film, { state: "unsorted", tap: null, skipped: true } as never);
+    await flush();
+    post().ok({ result: "added" });
+    await done;
+    expect(item(store, 1).gone).toBe("You've seen Film 1. Sort it later in My films");
+  });
+
+  test("a save for the film that is waiting in the queue wins: the film is left alone", async () => {
+    const adds = createAddStore();
+    const { store } = await opened(createSaveQueue(() => {}), adds);
+    store.remove(1);
+    const done = adds.add(film, loved as never);
+    await flush();
+    post().ok({ result: "added" });
+    await done;
+    expect(item(store, 1).gone).toBe("Film 1 is off your watchlist");
+  });
+
+  test("two adds: the end of the first changes nothing, the end of the last decides", async () => {
+    const adds = createAddStore();
+    const { store } = await opened(createSaveQueue(() => {}), adds);
+    const one = adds.add(film, watchlist as never);
+    const two = adds.add(film, loved as never);
+    await flush();
+    const before = gets;
+    post().ok({ result: "added" });
+    await one;
+    await flush();
+    expect(item(store, 1).gone).toBeNull();
+    expect(gets).toBe(before);
+    await flush();
+    post(1).ok({ result: "added" });
+    await two;
+    expect(item(store, 1).gone).toBe("You loved Film 1");
+  });
+
+  test("a list read before the second add was done does not leave a Watched card for a seen film", async () => {
+    const adds = createAddStore();
+    const store = createWatchlistStore(createSaveQueue(() => {}), adds);
+    hold = true;
+    store.show();
+    await flush();
+    const done = adds.add(film, loved as never);
+    await flush();
+    post().ok({ result: "added" });
+    await done;
+    // The list was read earlier, and still holds the film as it was on the watchlist.
+    requests.find((r) => r.method === "GET")!.ok(server);
+    await vi.waitFor(() => expect(store.getView().loaded).toBe(true));
+    expect(item(store, 1).gone).toBe("You loved Film 1");
+  });
+
+  test("when the last add failed but an earlier one put the film on the watchlist, its card is there", async () => {
+    const adds = createAddStore();
+    const { store } = await opened(createSaveQueue(() => {}), adds);
+    const nine = { id: 9, title: "Film 9" };
+    const one = adds.add(nine, watchlist as never);
+    const two = adds.add(nine, loved as never);
+    await flush();
+    server.cards = [card(9), ...server.cards];
+    post().ok({ result: "added" });
+    await one;
+    await flush();
+    expect(ids(store)).toEqual([1, 2, 3]);
+    post(1).fail();
+    await two;
+    await vi.waitFor(() => expect(ids(store)).toEqual([9, 1, 2, 3]));
+  });
+});

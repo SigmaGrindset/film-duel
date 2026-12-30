@@ -21,20 +21,23 @@ export function SearchResult({ result, onAdd }: { result: Result; onAdd(place: P
             <h2 id={`found-${film.id}`}>{film.title}</h2>
             {film.year !== null && <p className="facts">{film.year}</p>}
             {seen && <p className="state">Seen</p>}
-            {place === "watchlist" && <p className="state">On your watchlist</p>}
             {!seen && (
-              <div className="result-buttons">
-                {place !== "watchlist" && (
-                  <button className="primary" aria-label={`Watchlist, ${film.title}`} onClick={() => {
-                      setPicking(false);
-                      onAdd(watchlistPlace);
-                    }}>
-                    Watchlist
+              // What it is and the buttons share a line, and wrap only when there is no room.
+              <div className="result-line">
+                {place === "watchlist" && <p className="state">On your watchlist</p>}
+                <div className="result-buttons">
+                  {place !== "watchlist" && (
+                    <button className="primary" aria-label={`Watchlist, ${film.title}`} onClick={() => {
+                        setPicking(false);
+                        onAdd(watchlistPlace);
+                      }}>
+                      Watchlist
+                    </button>
+                  )}
+                  <button className="quiet" aria-expanded={picking} aria-label={`Seen it, ${film.title}`} onClick={() => setPicking(!picking)}>
+                    Seen it
                   </button>
-                )}
-                <button className="quiet" aria-expanded={picking} aria-label={`Seen it, ${film.title}`} onClick={() => setPicking(!picking)}>
-                  Seen it
-                </button>
+                </div>
               </div>
             )}
           </div>

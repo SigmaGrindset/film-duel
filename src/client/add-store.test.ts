@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { Place } from "@/server/library";
 import { createAddStore } from "./add-store";
 import { stubFetch, type Request } from "./fake-fetch";
 
@@ -135,11 +136,11 @@ describe("the rows on the watchlist", () => {
   });
 });
 
-describe("telling the watchlist", () => {
-  test("every film that was added is announced with its place, 'already' and a failure are not", async () => {
+describe("telling the screens", () => {
+  test("each film is announced once its adds are done, with the last result and where the server then holds it", async () => {
     const adds = createAddStore();
-    const told: [number, string][] = [];
-    adds.onAdded((id, place) => told.push([id, place.state]));
+    const told: [number, string, string | undefined][] = [];
+    adds.onSettled(({ id, result, held }) => told.push([id, result, held?.state]));
     const a = adds.add(film(1), watchlist);
     const b = adds.add(film(2), loved);
     const c = adds.add(film(3), watchlist);
@@ -150,6 +151,81 @@ describe("telling the watchlist", () => {
     requests[2].fail();
     requests[3].ok({ result: "already" });
     await Promise.all([a, b, c, d]);
-    expect(told).toEqual([[1, "watchlist"], [2, "sorted"]]);
+    expect(told.sort((a, b) => a[0] - b[0])).toEqual([[1, "added", "watchlist"], [2, "added", "sorted"], [3, "failed", undefined], [4, "already", undefined]]);
+  });
+});
+
+describe("two adds for one film", () => {
+  async function both(first: Place = watchlist, second: Place = loved) {
+    const adds = createAddStore();
+    const told: { id: number; result: string; held: Place | null }[] = [];
+    adds.onSettled((s) => told.push(s));
+    const one = adds.add(film(1), first);
+    const two = adds.add(film(1), second);
+    await flush();
+    return { adds, told, one, two };
+  }
+  const adding = { id: 1, title: "Film 1", place: loved, status: "adding" };
+
+  test("while the second waits, the end of the first changes nothing: the row stays, nothing is announced", async () => {
+    const { adds, told, one, two } = await both();
+    requests[0].ok({ result: "added" });
+    await one;
+    await flush();
+    expect(adds.getView().rows).toEqual([adding]);
+    expect(told).toEqual([]);
+    requests[1].ok({ result: "added" });
+    await two;
+    expect(adds.getView().rows).toEqual([]);
+    expect(told).toEqual([{ id: 1, result: "added", held: loved }]);
+  });
+
+  test("a first add that fails while the second waits does not turn the row into 'Couldn't add'", async () => {
+    const { adds, told, one, two } = await both();
+    requests[0].fail();
+    await one;
+    await flush();
+    expect(adds.getView().rows).toEqual([adding]);
+    expect(told).toEqual([]);
+    requests[1].ok({ result: "added" });
+    await two;
+    expect(adds.getView().rows).toEqual([]);
+    expect(told).toEqual([{ id: 1, result: "added", held: loved }]);
+  });
+
+  test("when the last one failed but an earlier one was added, the row fails and the film is where the earlier one put it", async () => {
+    const { adds, told, one, two } = await both();
+    requests[0].ok({ result: "added" });
+    await one;
+    await flush();
+    requests[1].fail();
+    await two;
+    expect(adds.getView().rows).toEqual([{ ...adding, status: "failed" }]);
+    expect(told).toEqual([{ id: 1, result: "failed", held: watchlist }]);
+  });
+
+  test("when every add failed, nothing is held", async () => {
+    const { told, one, two } = await both();
+    requests[0].fail();
+    await one;
+    await flush();
+    requests[1].fail();
+    await two;
+    expect(told).toEqual([{ id: 1, result: "failed", held: null }]);
+  });
+
+  test("a new stretch of adds does not remember the last one", async () => {
+    const adds = createAddStore();
+    const told: { held: Place | null }[] = [];
+    adds.onSettled((s) => told.push(s));
+    const one = adds.add(film(1), watchlist);
+    await flush();
+    requests[0].ok({ result: "added" });
+    await one;
+    const two = adds.add(film(1), loved);
+    await flush();
+    requests[1].fail();
+    await two;
+    expect(told.map((t) => t.held)).toEqual([watchlist, null]);
   });
 });

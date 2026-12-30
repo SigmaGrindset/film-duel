@@ -38,6 +38,8 @@ export function AddFilm({ tab }: { tab: keyof typeof parents }) {
         <form className="search" role="search" onSubmit={(event) => {
             event.preventDefault();
             search.submit();
+            // The keyboard would cover the results.
+            field.current?.blur();
           }}>
           <input
             ref={field}

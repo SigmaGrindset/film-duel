@@ -52,6 +52,11 @@ export function createChanges<I extends Changeable>(queue: SaveQueue, screen: { 
       waiting.clear();
       failed.clear();
     },
+    /** Something else changed the film on the server (an add). Shows `after`, unless a save for the film waits: the owner's later tap wins. */
+    settle(id: number, after: Partial<Server>) {
+      if (waiting.get(id)) return;
+      screen.setItems(screen.items().map((i) => (i.card.id === id ? { ...i, ...after, notSaved: false } : i)));
+    },
     /** Changes what is on screen for a film at once and saves it. `after` is what the server then holds; `save` is how it is told. */
     change(id: number, after: Partial<Server>, save: () => Promise<unknown>) {
       const at = screen.items().findIndex((i) => i.card.id === id);

@@ -153,6 +153,36 @@ describe("when it searches", () => {
   });
 });
 
+describe("leaving the page", () => {
+  test("hiding clears the old search, so a page kept alive shows nothing when it opens again", async () => {
+    const { store } = opened();
+    store.type("Film 1");
+    store.submit();
+    await settle();
+    requests[0].ok({ films: [found(1)] });
+    await settle();
+    store.hide();
+    expect(store.getView()).toMatchObject({ query: "", status: "idle", results: null });
+  });
+
+  test("an add that answers 'already' after the page was left starts no search and writes nothing", async () => {
+    const { store } = opened();
+    store.type("Film");
+    store.submit();
+    await settle();
+    requests[0].ok({ films: [found(1)] });
+    await settle();
+    store.add(1, watchlist);
+    await settle();
+    store.hide();
+    const before = store.getView();
+    requests.find((r) => r.method === "POST")!.ok({ result: "already" });
+    await settle();
+    expect(searches()).toHaveLength(1);
+    expect(store.getView()).toBe(before);
+  });
+});
+
 describe("what it shows", () => {
   test("the first search is 'searching', and a later one keeps the old results", async () => {
     const { store } = opened();
@@ -288,6 +318,56 @@ describe("Seen it and Watchlist on a result", () => {
     requests.at(-1)!.ok({ films: [found(1, "sorted")] });
     await settle();
     expect(places(store)).toEqual(["sorted"]);
+  });
+
+  describe("two adds for one film", () => {
+    async function two(first: typeof watchlist | typeof loved, second: typeof watchlist | typeof loved, place = "none") {
+      const { store } = await withResults(found(1, place));
+      store.add(1, first);
+      store.add(1, second);
+      await settle();
+      return store;
+    }
+
+    test("the end of the first one changes nothing while the second waits: the result keeps the last tap", async () => {
+      const store = await two(watchlist, loved);
+      posts()[0].ok({ result: "added" });
+      await settle();
+      await settle();
+      expect(store.getView().results?.[0]).toMatchObject({ place: "sorted", notSaved: false });
+      expect(titles()).toEqual(["Film"]);
+    });
+
+    test("a first add that fails while the second waits does not put the result back", async () => {
+      const store = await two(watchlist, loved);
+      posts()[0].fail();
+      await settle();
+      await settle();
+      expect(store.getView().results?.[0]).toMatchObject({ place: "sorted", notSaved: false });
+      posts()[1].ok({ result: "added" });
+      await settle();
+      expect(store.getView().results?.[0]).toMatchObject({ place: "sorted", notSaved: false });
+    });
+
+    test("when the last one fails after an earlier one was added, the result is where the earlier one put it, not saved", async () => {
+      const store = await two(watchlist, loved);
+      posts()[0].ok({ result: "added" });
+      await settle();
+      await settle();
+      posts()[1].fail();
+      await settle();
+      expect(store.getView().results?.[0]).toMatchObject({ place: "watchlist", notSaved: true });
+    });
+
+    test("when both fail, the result goes back to what it was before the first tap", async () => {
+      const store = await two(watchlist, loved, "hidden");
+      posts()[0].fail();
+      await settle();
+      await settle();
+      posts()[1].fail();
+      await settle();
+      expect(store.getView().results?.[0]).toMatchObject({ place: "hidden", notSaved: true });
+    });
   });
 
   test("a slow add does not block searching", async () => {

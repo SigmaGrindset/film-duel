@@ -22,7 +22,8 @@ export const emptyView: View = { query: "", status: "idle", results: null };
 /**
  * The film search. It starts 300 ms after typing stops, or at once with Enter, and never twice for the same title in a
  * row. An answer that comes after a newer search was started is thrown away. A later search keeps the old results on
- * screen until the new ones are there. Adds from a result go through `adds`.
+ * screen until the new ones are there. Adds from a result go through `adds`; a result follows its last tap until all adds
+ * of the film are done, and then what the server holds.
  */
 export function createSearchStore(adds: AddStore) {
   let view = emptyView;
@@ -34,6 +35,8 @@ export function createSearchStore(adds: AddStore) {
   let last: string | null = null;
   /** Counts the lists of results, so an add can tell the list it was made on from a newer one. */
   let lists = 0;
+  /** Per film with adds not done: where its result was before the first tap, and the list it was on. */
+  const taps = new Map<number, { before: Place["state"]; list: number }>();
 
   function set(patch: Partial<View>) {
     view = { ...view, ...patch };
@@ -75,6 +78,16 @@ export function createSearchStore(adds: AddStore) {
   const edit = (id: number, patch: Partial<Result>) =>
     set({ results: view.results?.map((r) => (r.film.id === id ? { ...r, ...patch } : r)) ?? null });
 
+  adds.onSettled(({ id, result, held }) => {
+    const tap = taps.get(id);
+    taps.delete(id);
+    if (!tap || tap.list !== lists) return;
+    // The film is where an add that worked put it, or where it was before the first tap.
+    if (result === "failed") edit(id, { place: held?.state ?? tap.before, notSaved: true });
+    // The screen was out of date: the right places come from the same search again.
+    else if (result === "already" && last !== null) void search(last);
+  });
+
   return {
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -85,12 +98,17 @@ export function createSearchStore(adds: AddStore) {
     show() {
       stopWaiting();
       searches++;
+      lists++;
       last = null;
       set(emptyView);
     },
+    /** Nothing of this page is kept: a page that stays alive hidden must not show the old search when it opens, and an add that ends later must not search. */
     hide() {
       stopWaiting();
       searches++;
+      lists++;
+      last = null;
+      set(emptyView);
     },
     type(text: string) {
       set({ query: text.slice(0, MAX_TITLE) });
@@ -110,16 +128,10 @@ export function createSearchStore(adds: AddStore) {
     add(id: number, place: Place) {
       const result = view.results?.find((r) => r.film.id === id);
       if (!result) return;
-      const before = result.place;
-      const list = lists;
-      const title = last;
+      const open = taps.get(id);
+      taps.set(id, open?.list === lists ? open : { before: result.place, list: lists });
       edit(id, { place: place.state, notSaved: false });
-      void adds.add(result.film, place).then((outcome) => {
-        if (list !== lists) return;
-        if (outcome === "failed") edit(id, { place: before, notSaved: true });
-        // The screen was out of date: the right places come from the same search again.
-        else if (outcome === "already" && title !== null) void search(title);
-      });
+      void adds.add(result.film, place);
     },
   };
 }

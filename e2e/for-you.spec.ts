@@ -24,6 +24,17 @@ const made = (id: number, extra: object = {}) => ({
   id, title: `Made up ${id}`, year: 2001, posterPath: `/p${id}.jpg`, runtime: 100, genres: ["Drama"], imdbRating: 7.4, premise: "A woman moves.", matches: ["Fav"], ...extra,
 });
 
+/** Holds the answer of the refresh until `release()`, so "Finding films for you" cannot be gone before the test has seen it. */
+async function holdRefresh(page: Page) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/suggestions/refresh", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  return release;
+}
+
 test("fewer than 5 Loved: how many there are, and nothing is fetched", async ({ page }) => {
   const ids = await firstFilms(3);
   await freshOwner(page, Object.fromEntries(ids.map((id) => [id, loved])));
@@ -40,8 +51,10 @@ test("the first visit says it is finding films, then shows cards, and the only h
   await lovedFilms(page);
   await expect(cards(page).first()).toBeVisible();
   await forgetSuggestions();
+  const release = await holdRefresh(page);
   await page.goto("/for-you");
   await expect(page.getByText("Finding films for you")).toBeVisible();
+  release();
   await expect(cards(page).first()).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("For you");
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
@@ -300,11 +313,15 @@ test("leaving the tab and coming back loads again, and does not start a second r
   await forgetSuggestions();
   let refreshes = 0;
   page.on("request", (r) => r.url().includes("/api/suggestions/refresh") && refreshes++);
+  const release = await holdRefresh(page);
   await page.goto("/for-you");
   await expect(page.getByText("Finding films for you")).toBeVisible();
   await page.getByRole("link", { name: "Duel", exact: true }).click();
   await expect(page.locator(".sort")).toBeVisible();
   await page.getByRole("link", { name: "For you", exact: true }).click();
+  // The refresh is still running when the tab is back: it says so, and no second one starts.
+  await expect(page.getByText("Finding films for you")).toBeVisible();
+  release();
   await expect(cards(page).first()).toBeVisible();
   expect(refreshes).toBe(1);
 });

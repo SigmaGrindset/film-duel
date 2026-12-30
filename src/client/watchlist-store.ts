@@ -44,8 +44,10 @@ export function createWatchlistStore(queue: SaveQueue, adds: AddStore) {
   let shown = false;
   /** Counts loads, so only the newest one may apply. */
   let loads = 0;
-  /** Films added while the list was loading: the list may not hold them. */
+  /** Films added to the watchlist while the list was loading: the list may not hold them. */
   const unmerged = new Set<number>();
+  /** Films added as seen while the list was loading: the list may still hold their cards. */
+  const unseen = new Map<number, Place>();
 
   function set(patch: Partial<View>) {
     view = { ...view, ...patch };
@@ -70,7 +72,14 @@ export function createWatchlistStore(queue: SaveQueue, adds: AddStore) {
     changes.reset();
     const items = fresh.cards.map((card): Item => ({ card, gone: null, premiseHidden: false, notSaved: false }));
     set({ items: arranged(items, view.order), generation: view.generation + 1, loaded: true, loading: false, loadFailed: null, offline: false });
+    for (const [id, place] of unseen) seenByAdd(id, place);
+    unseen.clear();
     if (unmerged.size > 0) void merge();
+  }
+
+  /** A film was added as seen, so its card (or slim row) on screen says so, as after "Watched". */
+  function seenByAdd(id: number, place: Place) {
+    if (view.items.some((i) => i.card.id === id)) changes.settle(id, { gone: seenText(title(id), place) });
   }
 
   /** Puts the cards of films added meanwhile on top. Anything else on screen stays as it is. */
@@ -93,10 +102,16 @@ export function createWatchlistStore(queue: SaveQueue, adds: AddStore) {
     if (news.length > 0) set({ items: [...news, ...view.items.filter((i) => !stale(i))] });
   }
 
-  adds.onAdded((id, place) => {
-    if (place.state !== "watchlist" || !shown) return;
-    unmerged.add(id);
-    if (!view.loading) void merge();
+  adds.onSettled(({ id, held }) => {
+    if (!held || !shown) return;
+    if (held.state === "watchlist") {
+      unmerged.add(id);
+      if (!view.loading) void merge();
+    } else if (held.state !== "none" && held.state !== "hidden") {
+      // The list may be read already, or on its way and too old to know.
+      if (view.loading) unseen.set(id, held);
+      else seenByAdd(id, held);
+    }
   });
 
   const title = (id: number) => view.items.find((i) => i.card.id === id)?.card.title ?? "";
@@ -117,6 +132,7 @@ export function createWatchlistStore(queue: SaveQueue, adds: AddStore) {
       shown = false;
       loads++;
       unmerged.clear();
+      unseen.clear();
       // Already loading when the tab shows again, so the old list is never on screen or tapped.
       set({ loading: true });
     },

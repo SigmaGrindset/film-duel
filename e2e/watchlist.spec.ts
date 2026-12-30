@@ -280,6 +280,110 @@ test.describe("Add a film", () => {
     expect(searches).toBe(1);
   });
 
+  test("Enter closes the keyboard: the field loses focus, and the results stay", async ({ page }) => {
+    await freshOwner(page);
+    await page.goto("/watchlist/add");
+    await field(page).fill("Film 3");
+    await field(page).press("Enter");
+    await expect(card(page, "Film 3")).toBeVisible();
+    await expect(field(page)).not.toBeFocused();
+    await expect(field(page)).toHaveValue("Film 3");
+  });
+
+  test("'On your watchlist' and 'Seen it' share one line", async ({ page }) => {
+    await freshOwner(page, { 2: watchlist });
+    await page.goto("/watchlist/add");
+    await search(page, "Anything");
+    const listed = result(page, "Film 2");
+    const text = (await listed.getByText("On your watchlist").boundingBox())!;
+    const seen = (await button(listed, "Seen it").boundingBox())!;
+    expect(seen.y).toBeLessThan(text.y + text.height);
+    expect(text.y).toBeLessThan(seen.y + seen.height);
+    expect(seen.x).toBeGreaterThan(text.x + text.width - 1);
+  });
+
+  test.describe("the tap picker on a result", () => {
+    /** The picker fits between the top of the list and the tabs. */
+    async function expectInView(page: Page, picker: Locator) {
+      const feed = (await page.locator(".feed").boundingBox())!;
+      const tabs = (await page.locator(".tabs").boundingBox())!;
+      const box = (await picker.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(feed.y - 0.5);
+      expect(box.y + box.height).toBeLessThanOrEqual(Math.min(feed.y + feed.height, tabs.y) + 0.5);
+    }
+
+    test("Seen it on the last result in view opens the picker fully in view, above the tabs", async ({ page }) => {
+      await freshOwner(page);
+      await page.goto("/watchlist/add");
+      await search(page, "Anything");
+      await expect(articles(page)).toHaveCount(5);
+      const feed = (await page.locator(".feed").boundingBox())!;
+      // The last result whose button is fully in view: its picker would not fit under it.
+      let last = 0;
+      for (let at = 0; at < 5; at++) {
+        const box = (await button(articles(page).nth(at), "Seen it").boundingBox())!;
+        if (box.y + box.height <= feed.y + feed.height) last = at;
+      }
+      expect(last).toBeGreaterThan(0);
+      const mine = articles(page).nth(last);
+      await button(mine, "Seen it").click();
+      const picker = mine.getByRole("group", { name: /How was/ });
+      await expect(picker).toBeVisible();
+      await expect.poll(async () => {
+        const box = (await picker.boundingBox())!;
+        return box.y + box.height <= Math.min(feed.y + feed.height, (await page.locator(".tabs").boundingBox())!.y) + 0.5;
+      }).toBe(true);
+      await expectInView(page, picker);
+    });
+
+    test("nothing scrolls when the picker already fits", async ({ page }) => {
+      await freshOwner(page);
+      await page.goto("/watchlist/add");
+      await search(page, "Anything");
+      await expect(articles(page)).toHaveCount(5);
+      await button(articles(page).first(), "Seen it").click();
+      await expect(articles(page).first().getByRole("group", { name: /How was/ })).toBeVisible();
+      expect(await page.locator(".feed").evaluate((el) => el.scrollTop)).toBe(0);
+    });
+  });
+
+  test("Watchlist, then Seen it with Loved while the first add is slow: the watchlist ends as the server holds it", async ({ page }) => {
+    await freshOwner(page);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let first = true;
+    // The server gets the first add at once, but its answer is held back, and the second add waits behind it.
+    await page.route("**/api/library/*", async (route) => {
+      if (route.request().method() !== "POST" || !first) return route.continue();
+      first = false;
+      const response = await route.fetch();
+      await gate;
+      await route.fulfill({ response });
+    });
+    await page.goto("/watchlist");
+    await page.getByRole("link", { name: "Add a film" }).click();
+    await search(page, "Film 4");
+    await button(result(page, "Film 4"), "Watchlist").click();
+    await button(result(page, "Film 4"), "Seen it").click();
+    await result(page, "Film 4").getByRole("button", { name: "Loved", exact: true }).click();
+    await expect(result(page, "Film 4").getByText("Seen", { exact: true })).toBeVisible();
+    await expect.poll(() => row(4)).toMatchObject({ state: "watchlist" });
+    await page.goBack();
+    await expect(page.getByText("Adding Film 4")).toBeVisible();
+    await expect(card(page, "Film 4")).toBeVisible();
+    release();
+    // The first add ends, then the second: only the end of the last changes the screen.
+    await expect(page.getByText("You loved Film 4")).toBeVisible();
+    await expect(card(page, "Film 4")).toHaveCount(0);
+    await expect(page.getByText("Adding Film 4")).toHaveCount(0);
+    await expect(page.getByText("Couldn't add")).toHaveCount(0);
+    await expect.poll(() => row(4)).toMatchObject({ state: "sorted", tap: "loved" });
+    // Undo works as after Watched.
+    await button(page, "Undo, Film 4").click();
+    await expect(card(page, "Film 4")).toBeVisible();
+    await expect.poll(async () => (await row(4)).state).toBe("watchlist");
+  });
+
   test.describe("when a request fails", () => {
     // The browser logs a failed request as an error, which is the point of these tests.
     test.use({ allowErrors: true });
