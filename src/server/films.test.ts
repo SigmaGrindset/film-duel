@@ -114,6 +114,20 @@ test("a list of recommendations replaces the old one and says when it was read",
   expect(await ids("select to_film from recommendations where from_film = 1")).toEqual([]);
 });
 
+test("another visit storing the same list at the same moment is no error", async () => {
+  await saveBriefs([film(1), film(2), film(3)]);
+  // The test database does one thing at a time, so a trigger stands in for the other visit: its films land right after the old list is deleted.
+  await getPool().query(`create function other_visit() returns trigger language plpgsql as
+    $$ begin insert into recommendations (from_film, to_film) values (1, 2); return null; end $$`);
+  await getPool().query("create trigger other_visit after delete on recommendations for each statement execute function other_visit()");
+  try {
+    await replaceRecommendations(1, [2, 3]);
+  } finally {
+    await getPool().query("drop function other_visit cascade");
+  }
+  expect(await ids("select to_film from recommendations where from_film = 1 order by to_film")).toEqual([2, 3]);
+});
+
 test("a failed replacement keeps the old list", async () => {
   await saveBriefs([film(1), film(2)]);
   await replaceRecommendations(1, [2]);

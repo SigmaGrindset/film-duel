@@ -47,7 +47,7 @@ export async function saveDetails(film: FilmDetails): Promise<void> {
          on conflict (id) do update set name = excluded.name`,
         [directors.map((d) => d.id), directors.map((d) => d.name)],
       );
-      await client.query("insert into directed (director_id, film_id) select unnest($1::int[]), $2", [directors.map((d) => d.id), film.id]);
+      await client.query("insert into directed (director_id, film_id) select unnest($1::int[]), $2 on conflict do nothing", [directors.map((d) => d.id), film.id]);
     }
   });
 }
@@ -62,7 +62,8 @@ export async function replaceRecommendations(filmId: number, recommended: number
   const ids = [...new Set(recommended)].sort((a, b) => a - b);
   await inTransaction(async (client) => {
     await client.query("delete from recommendations where from_film = $1", [filmId]);
-    await client.query("insert into recommendations (from_film, to_film) select $1, unnest($2::int[])", [filmId, ids]);
+    // Two visits at the same moment may store the same list.
+    await client.query("insert into recommendations (from_film, to_film) select $1, unnest($2::int[]) on conflict do nothing", [filmId, ids]);
     await client.query("update films set recommended_at = now() where id = $1", [filmId]);
   });
 }
