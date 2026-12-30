@@ -119,6 +119,45 @@ test("changing Loved to Meh shows the new mark at once, then the film moves down
   expect(await libraryRow(1)).toMatchObject({ state: "sorted", tap: "meh" });
 });
 
+test("a read that lands while another row is open moves nothing, and the film is in its new place when the row closes", async ({ page }) => {
+  await ranked(page, ["loved", "loved", "liked", "meh"]);
+  // The read after the save waits here until the test lets it go.
+  let gated = false;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/my-films", async (route) => {
+    if (gated && route.request().method() === "GET") await gate;
+    await route.continue();
+  });
+  gated = true;
+  await rowOf(page, "Film 1").click();
+  await button(page.getByRole("group", { name: "How was Film 1?" }), "Meh").click();
+  await rowOf(page, "Film 3").click();
+  const picker = page.getByRole("group", { name: "How was Film 3?" });
+  await expect(picker).toBeVisible();
+  const rowBox = (await rowOf(page, "Film 3").boundingBox())!;
+  const pickerBox = (await picker.boundingBox())!;
+  // The order of the rows is recorded for as long as the row is open.
+  await page.evaluate(() => {
+    const names = () => [...document.querySelectorAll("button.rank-row")].map((b) => b.getAttribute("aria-label")).join("|");
+    const seen = new Set([names()]);
+    (window as unknown as { seen: Set<string> }).seen = seen;
+    new MutationObserver(() => seen.add(names())).observe(document.querySelector(".feed")!, { childList: true, subtree: true });
+  });
+  const read = page.waitForResponse((r) => r.request().method() === "GET" && r.url().endsWith("/api/my-films"));
+  release();
+  await (await read).finished();
+  // One turn of the page, so the store has the result.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await titles(page)).toEqual(["Film 1", "Film 2", "Film 3", "Film 4"]);
+  expect(await page.evaluate(() => (window as unknown as { seen: Set<string> }).seen.size)).toBe(1);
+  expect(await rowOf(page, "Film 3").boundingBox()).toEqual(rowBox);
+  expect(await picker.boundingBox()).toEqual(pickerBox);
+  await rowOf(page, "Film 3").click();
+  await expect.poll(() => titles(page)).toEqual(["Film 2", "Film 3", "Film 1", "Film 4"]);
+  expect((await order(page)).map((r) => r.answer)).toEqual(["Loved", "Liked", "Meh", "Meh"]);
+});
+
 test.describe("when a save fails", () => {
   test.use({ allowErrors: true });
   test("the answer goes back with 'Not saved. Try again'", async ({ page }) => {

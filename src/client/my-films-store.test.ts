@@ -243,6 +243,26 @@ describe("changing an answer", () => {
     await settled(queue);
     expect(rankIds(store)).toEqual([1, 2, 3, 4]);
     expect(rank(store, 1).tap).toBe("meh");
+  });
+
+  test("a read that fails with no answer says Offline, and the next read that works takes it away", async () => {
+    const { store, queue } = await opened();
+    readFails = "offline";
+    store.answer(1, "meh");
+    await settled(queue);
+    expect(store.getView().offline).toBe(true);
+    readFails = null;
+    store.answer(2, "meh");
+    await settled(queue);
+    expect(store.getView().offline).toBe(false);
+    expect(rankIds(store)).toEqual([3, 1, 2, 4]);
+  });
+
+  test("a read that fails with a server error says nothing", async () => {
+    const { store, queue } = await opened();
+    readFails = "error";
+    store.answer(1, "meh");
+    await settled(queue);
     expect(store.getView().offline).toBe(false);
   });
 
@@ -252,6 +272,89 @@ describe("changing an answer", () => {
     store.answer(1, "meh");
     await settled(queue);
     expect(store.getView().generation).toBe(generation);
+  });
+});
+
+describe("an open row", () => {
+  test("a read that lands while a row is open changes nothing in the list, and the film moves when the row closes", async () => {
+    const { store, queue } = await opened();
+    store.answer(1, "meh");
+    store.holdRows(true);
+    await settled(queue);
+    expect(rankIds(store)).toEqual([1, 2, 3, 4]);
+    store.holdRows(false);
+    expect(rankIds(store)).toEqual([2, 3, 1, 4]);
+  });
+
+  test("the taste is updated at once, also while a row is open", async () => {
+    const { store, queue } = await opened();
+    store.holdRows(true);
+    store.answer(1, "meh");
+    await settled(queue);
+    expect(store.getView().taste).toEqual(["4 ranked, 1 loved"]);
+    expect(rankIds(store)).toEqual([1, 2, 3, 4]);
+  });
+
+  test("opening another row while one is open is still open, and a read that lands then waits too", async () => {
+    saves = "hold";
+    const { store, queue } = await opened();
+    store.holdRows(true);
+    store.answer(1, "meh");
+    await flush();
+    store.holdRows(true);
+    puts()[0].ok();
+    apply(1, sorted("meh"));
+    await settled(queue);
+    expect(rankIds(store)).toEqual([1, 2, 3, 4]);
+    store.holdRows(false);
+    expect(rankIds(store)).toEqual([2, 3, 1, 4]);
+  });
+
+  test("a result put aside is not used when a newer change was made since: it is read again", async () => {
+    const { store, queue } = await opened();
+    store.holdRows(true);
+    store.answer(1, "meh");
+    await settled(queue);
+    saves = "hold";
+    store.answer(4, "loved");
+    await flush();
+    const before = gets();
+    store.holdRows(false);
+    expect(rankIds(store)).toEqual([1, 2, 3, 4]);
+    puts().at(-1)!.ok();
+    apply(4, sorted("loved"));
+    await settled(queue);
+    expect(gets()).toBeGreaterThan(before);
+    expect(rankIds(store)).toEqual([2, 4, 3, 1]);
+  });
+
+  test("a change made after the read was put aside makes the release read again, not apply the old list", async () => {
+    const { store, queue } = await opened();
+    store.holdRows(true);
+    store.answer(1, "meh");
+    await settled(queue);
+    saves = "hold";
+    store.answer(4, "loved");
+    const before = gets();
+    store.holdRows(false);
+    await flush();
+    // The old result was not applied: film 4 is not above film 3 on a list that does not know about it.
+    expect(rankIds(store)).toEqual([1, 2, 3, 4]);
+    expect(gets()).toBe(before);
+  });
+
+  test("leaving the screen lets go of the hold, and a result put aside is dropped: the next opening reads", async () => {
+    const { store, queue } = await opened();
+    store.holdRows(true);
+    store.answer(1, "meh");
+    await settled(queue);
+    store.hide();
+    store.show();
+    await vi.waitFor(() => expect(store.getView().loading).toBe(false));
+    expect(rankIds(store)).toEqual([2, 3, 1, 4]);
+    store.answer(2, "meh");
+    await settled(queue);
+    expect(rankIds(store)).toEqual([3, 1, 2, 4]);
   });
 });
 
@@ -462,6 +565,22 @@ describe("films added from the search", () => {
     await add(adds, 21, skip);
     await vi.waitFor(() => expect(unsortedIds(store)).toEqual([21, 10, 11]));
     expect(store.getView().unsorted.find((i) => i.card.id === 11)!.gone).not.toBeNull();
+  });
+
+  test("a film added from the search stays out of the lists while a row is open, and comes in when it closes", async () => {
+    const { store, adds } = await opened();
+    store.holdRows(true);
+    await add(adds, 21, skip);
+    await flush();
+    await flush();
+    expect(unsortedIds(store)).toEqual([10, 11]);
+    await add(adds, 20, seen("loved"));
+    await flush();
+    await flush();
+    expect(rankIds(store)).toEqual([1, 2, 3, 4]);
+    store.holdRows(false);
+    expect(unsortedIds(store)).toEqual([21, 10, 11]);
+    expect(rankIds(store)).toEqual([1, 2, 20, 3, 4]);
   });
 
   test("an add to the watchlist shows nothing here and reads nothing", async () => {

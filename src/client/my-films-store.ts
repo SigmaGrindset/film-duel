@@ -70,6 +70,10 @@ export function createMyFilmsStore(queue: SaveQueue, adds: AddStore, others: Oth
   let wantRanking = false;
   /** A film was added from the search while the load was on its way: the load may not hold it. */
   let staleLoad = false;
+  /** A row is open: the ranking and Unsorted may not move. */
+  let holding = false;
+  /** A read that landed while a row was open, and how many changes had been made when it was done. */
+  let aside: { fresh: MyFilms; at: number } | null = null;
 
   function set(patch: Partial<View>) {
     view = { ...view, ...patch };
@@ -97,6 +101,7 @@ export function createMyFilmsStore(queue: SaveQueue, adds: AddStore, others: Oth
     rankChanges.reset();
     unsortedChanges.reset();
     wantRanking = false;
+    aside = null;
     set({
       ranking: fresh.ranking.map(rankItem),
       unsorted: fresh.unsorted.map(unsortedItem),
@@ -125,21 +130,29 @@ export function createMyFilmsStore(queue: SaveQueue, adds: AddStore, others: Oth
     let fresh: MyFilms | null;
     try {
       fresh = await readWhenIdle(queue, changes, () => shown && mine === reads && loadNow === loads, read);
-    } catch {
-      // The screen stays as it is, and the next opening reads again.
+    } catch (error) {
+      // The screen stays as it is, and the next opening reads again. With no answer at all the owner is told.
+      if (shown && mine === reads && loadNow === loads && error instanceof Offline) set({ offline: true });
       return;
     }
     if (!fresh) return;
-    const patch: Partial<View> = { taste: fresh.taste };
-    if (wantRanking) {
-      // A film whose save failed keeps its message through a read caused by another film.
-      const unsaved = new Set(view.ranking.filter((i) => i.notSaved).map((i) => i.card.id));
-      patch.ranking = fresh.ranking.map((card) => ({ ...rankItem(card), notSaved: unsaved.has(card.id) }));
-      const have = new Set(view.unsorted.map((i) => i.card.id));
-      const news = fresh.unsorted.filter((f) => !have.has(f.id)).map(unsortedItem);
-      if (news.length > 0) patch.unsorted = [...news, ...view.unsorted];
-      wantRanking = false;
-    }
+    // The taste is a plain list that may change at any time. The ranking and Unsorted wait for the open row to close.
+    set({ taste: fresh.taste, offline: false });
+    if (!wantRanking) return;
+    if (holding) aside = { fresh, at: changes.count() };
+    else applyRanking(fresh);
+  }
+
+  function applyRanking(fresh: MyFilms) {
+    aside = null;
+    wantRanking = false;
+    // A film whose save failed keeps its message through a read caused by another film.
+    const unsaved = new Set(view.ranking.filter((i) => i.notSaved).map((i) => i.card.id));
+    const patch: Partial<View> = { ranking: fresh.ranking.map((card) => ({ ...rankItem(card), notSaved: unsaved.has(card.id) })) };
+    // Films new in Unsorted go on top, and the rest stays as it is.
+    const have = new Set(view.unsorted.map((i) => i.card.id));
+    const news = fresh.unsorted.filter((f) => !have.has(f.id)).map(unsortedItem);
+    if (news.length > 0) patch.unsorted = [...news, ...view.unsorted];
     set(patch);
   }
 
@@ -173,6 +186,8 @@ export function createMyFilmsStore(queue: SaveQueue, adds: AddStore, others: Oth
       loads++;
       reads++;
       staleLoad = false;
+      holding = false;
+      aside = null;
       // Already loading when the tab shows again, so the old lists are never on screen or tapped.
       set({ loading: true });
     },
@@ -182,6 +197,20 @@ export function createMyFilmsStore(queue: SaveQueue, adds: AddStore, others: Oth
       void load();
     },
     setPart: (part: Part) => set({ part }),
+    /**
+     * A row is open (true) or none is (false). While one is open the lists do not move under the owner's finger: a read that
+     * lands is put aside, and when the row closes the newest result is used.
+     */
+    holdRows(on: boolean) {
+      if (on === holding) return;
+      holding = on;
+      if (on || !aside) return;
+      const { fresh, at } = aside;
+      aside = null;
+      // A change made since means the result may be out of date: read again.
+      if (at === changes.count() && queue.pending() === 0) applyRanking(fresh);
+      else void refresh(true);
+    },
 
     /** A film in the ranking gets another answer. */
     answer(id: number, tap: Tap) {

@@ -22,6 +22,7 @@ export function useMyFilms() {
     retry: store.retry,
     retryAdd: addStore.retry,
     setPart: store.setPart,
+    holdRows: store.holdRows,
     answer: store.answer,
     unrank: store.unrank,
     remove: store.remove,

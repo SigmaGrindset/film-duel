@@ -1,6 +1,7 @@
 import type { FilmTile } from "@/taste/types";
 import { ApiError, call, Offline } from "./api";
 import { createOutbox, memoryStorage, type Op } from "./duel-outbox";
+import { pageQueue, type SaveQueue } from "./save-queue";
 
 export type Pair = [FilmTile, FilmTile];
 export type Winner = "a" | "b" | "draw";
@@ -35,13 +36,13 @@ function browserStorage(): Storage {
   }
 }
 
-type Deps = { storage?: () => Storage; listen?: (onSignal: () => void) => void };
+type Deps = { storage?: () => Storage; listen?: (onSignal: () => void) => void; queue?: SaveQueue };
 
 /**
  * The duel's data. It holds the pair on screen and some behind it, answers at once, and hands answers to the outbox, which
  * sends them in the background. It loads pairs when the screen shows, and again each time it is shown again.
  */
-export function createDuelStore({ storage = browserStorage, listen }: Deps = {}) {
+export function createDuelStore({ storage = browserStorage, listen, queue = pageQueue }: Deps = {}) {
   let view = emptyView;
   const listeners = new Set<() => void>();
   let shown = false;
@@ -141,7 +142,15 @@ export function createDuelStore({ storage = browserStorage, listen }: Deps = {})
       stopTimer();
       lastFailure = null;
       set({ pairs: view.pairs.slice(0, 1) });
-      void topUp();
+      // A film just taken out or sorted in My films may still be saving: ask once those saves are done, so the pairs
+      // are right. Held pairs show meanwhile, and answering and the later requests are not held up.
+      if (queue.pending() === 0) void topUp();
+      else {
+        const mine = loads;
+        void queue.idle().then(() => {
+          if (shown && mine === loads) void topUp();
+        });
+      }
     },
     hide() {
       shown = false;

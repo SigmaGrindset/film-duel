@@ -27,6 +27,13 @@ export function MyFilms() {
   const [opened, setOpen] = useState<{ id: number; asking: boolean; generation: number } | null>(null);
   const open = opened?.generation === view.generation ? opened : null;
 
+  // While a row is open the lists stay where they are: reads that land wait until it closes.
+  const { holdRows } = view;
+  const isOpen = open !== null;
+  useEffect(() => {
+    holdRows(isOpen);
+  }, [holdRows, isOpen]);
+
   // A new list starts at the top. The page's own lists are read again without it.
   useEffect(() => {
     list?.scrollTo(0, 0);
@@ -42,13 +49,11 @@ export function MyFilms() {
     if ((await view.continueSorting()) === "saved") router.push("/");
   }
 
-  const top = (
-    <>
-      <h1>My films</h1>
-      <Link className="quiet add-link" href="/my-films/add">
-        Add a film
-      </Link>
-    </>
+  // The link is 48px high to tap, and its box 36px, so it sits in the row with room around it.
+  const add = (
+    <Link className="add-top" href="/my-films/add">
+      <span>Add a film</span>
+    </Link>
   );
   const say = (text: string, role?: "status" | "alert") => <p className="notice" role={role}>{text}</p>;
   const adding = view.rows.map((row) => <AddingRow key={row.id} row={row} onRetry={() => view.retryAdd(row.id)} />);
@@ -151,7 +156,7 @@ export function MyFilms() {
   }
 
   return (
-    <Frame current="my-films" left={top}>
+    <Frame current="my-films" left={<h1>My films</h1>} right={add}>
       <div className="bar">
         <div className="switch parts" role="group" aria-label="Show">
           {parts.map(({ part: p, name }) => (
