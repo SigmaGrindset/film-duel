@@ -1,6 +1,6 @@
 # Film Duel
 
-A personal film app for one person, made for a phone. You sort the films you have seen as Meh, Liked or Loved, then duel them two at a time to find your favourites. From your favourites it suggests what to watch next, and it keeps a watchlist and a ranking of your films. The IMDb rating is shown on every film.
+A personal film app for one person, made for a phone. You sort the films you have seen as Meh, Liked or Loved, then duel them two at a time to find your favourites. From your favourites it suggests what to watch next, and it keeps a watchlist and a ranking of your films. The IMDb rating shows on suggestions, on the watchlist and in the ranking, but never while you sort or duel, so it doesn't sway you.
 
 It starts with the films in `data/watched-films.csv` (title, year, IMDb ID). Replace the list with your own before you go online.
 
@@ -33,7 +33,7 @@ The tests need no database or services of their own: the database runs inside No
 
 1. Create a Postgres database, for example a free one on [Neon](https://neon.tech), and copy its connection string.
 2. Create a Google login client (Google Cloud console, OAuth client for a web application). Its redirect address is `{BETTER_AUTH_URL}/api/auth/callback/google`, with your app's own address in place of `{BETTER_AUTH_URL}`.
-3. Create a project on [Vercel](https://vercel.com) from this repository and set these in its settings:
+3. Create a project on [Vercel](https://vercel.com) from your fork of this repository and set these in its settings:
 
    | Setting | What it is |
    | --- | --- |

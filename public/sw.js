@@ -14,8 +14,8 @@ self.addEventListener("install", (event) => {
       // The files the page needs, named in its HTML.
       const files = new Set((await page.clone().text()).match(/\/_next\/static\/[^"'\s\\)]+/g));
       const cache = await caches.open(CACHE);
-      await cache.put("/offline", page);
       await cache.addAll([...files, ...ICONS]);
+      await cache.put("/offline", page); // last, so it is never there without its files
       await self.skipWaiting();
     })(),
   );
