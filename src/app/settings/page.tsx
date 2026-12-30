@@ -1,10 +1,10 @@
 import { Door } from "@/ui/Door";
-import { Frame } from "@/ui/Frame";
+import { Settings } from "@/ui/Settings";
 
 export default function Page() {
   return (
     <Door>
-      <Frame left={<h1>Settings</h1>} />
+      <Settings />
     </Door>
   );
 }

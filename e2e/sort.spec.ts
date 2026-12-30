@@ -237,7 +237,7 @@ test("the tabs show where you are, and Settings opens from the gear", async ({ p
   }
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL("/settings");
-  await expect(heading(page)).toHaveText("Settings");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
   await expect(tabs.locator("[aria-current=page]")).toHaveCount(0);
   await expectNoSidewaysScroll(page);
 });

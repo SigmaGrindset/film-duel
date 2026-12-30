@@ -45,6 +45,7 @@ button:disabled{cursor:default}
 .add-top span{display:inline-flex;align-items:center;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius);color:var(--soft);font-size:16px;font-weight:600;white-space:nowrap}
 .top h1{font:800 32px/1 var(--title);letter-spacing:.02em}
 .gear{display:grid;place-items:center;width:var(--tap);height:var(--tap);margin-right:-10px;color:var(--soft)}
+.gear[aria-current=page]{color:var(--liked)}
 .main{flex:1;min-height:0;display:flex;flex-direction:column}
 .tabs{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:var(--bg);padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .tabs a{display:grid;place-items:center;min-height:var(--tabs);color:var(--soft);font-weight:600;text-decoration:none;border-top:3px solid transparent;margin-top:-1px}
@@ -221,3 +222,27 @@ button:disabled{cursor:default}
   .answer,.quiet,.primary{transition:transform .08s}
   .answer:active,.quiet:active,.primary:active{transform:scale(.97)}
 }
+
+/* Settings: one scrolling page of parts, each under a small heading or one full-width button */
+.settings{padding-bottom:32px}
+.settings .notice{margin:0;padding:28px 0}
+.part{padding:18px 0 0}
+.small-head{margin:0 0 10px;color:var(--soft);font-size:14px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.choices{display:grid;grid-template-columns:repeat(6,1fr)}
+.choices button{padding:0}
+.hint{margin-top:10px;color:var(--soft)}
+.fold{display:flex;align-items:center;gap:10px;width:100%;min-height:var(--tap);border-bottom:1px solid var(--line);font-weight:700;text-align:left}
+.fold span:first-child{flex:1}
+.fold-count{color:var(--soft);font-variant-numeric:tabular-nums}
+.fold svg{flex:none;color:var(--soft)}
+.fold[aria-expanded=true] svg{transform:rotate(180deg)}
+.fold-empty{display:flex;align-items:center;min-height:var(--tap);color:var(--soft)}
+.restorable{content-visibility:auto;contain-intrinsic-size:auto 68px}
+.restore-row{display:grid;grid-template-columns:40px 1fr auto;align-items:center;gap:10px;min-height:68px;padding:4px 0}
+.restore-row .rank-sub{display:flex;align-items:center;gap:8px}
+.restore-row .mark{min-width:0;padding:1px 8px}
+.wide{width:100%}
+.credits{display:flex;flex-direction:column;gap:12px;padding-top:28px}
+.credits img{display:block;width:120px;height:auto;margin:4px 0}
+.credits p{color:var(--soft);font-size:14px}
+.credits a{text-decoration:underline;text-underline-offset:2px}
