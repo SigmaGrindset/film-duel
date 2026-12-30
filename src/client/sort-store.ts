@@ -135,6 +135,8 @@ export function createSortStore(queue: SaveQueue = createSaveQueue(() => {})) {
       set({ starting: true, notSaved: false });
       try {
         await call("/api/sort", { method: "PUT", body: { dueling: true } });
+        // A read on its way may have been answered before the save.
+        loads++;
         set({ sort: { ...current(), dueling: true }, starting: false });
       } catch (error) {
         set({ starting: false, notSaved: !leaving(error) });

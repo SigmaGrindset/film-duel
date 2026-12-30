@@ -7,13 +7,16 @@ const films = [1, 2, 3, 4, 5].map((id) => ({ id, title: `Film ${id}`, year: 2000
 /** What the pretend server holds: the films not sorted. */
 let queue: typeof films;
 let dueling: boolean;
+/** While set, reads are not answered until the test does. */
+let holdReads: boolean;
 let requests: Request[];
 
 beforeEach(() => {
   queue = [...films];
   dueling = false;
+  holdReads = false;
   requests = stubFetch(({ method, path }) => {
-    if (method === "GET" && path === "/api/sort") return Response.json({ queue: structuredClone(queue), sorted: 5 - queue.length, loved: 0, total: 5, dueling });
+    if (method === "GET" && path === "/api/sort" && !holdReads) return Response.json({ queue: structuredClone(queue), sorted: 5 - queue.length, loved: 0, total: 5, dueling });
     return undefined;
   });
 });
@@ -144,5 +147,23 @@ describe("leaving dueling", () => {
     await flush();
     puts()[0].fail();
     expect(await done).toBe("failed");
+  });
+});
+
+describe("starting dueling", () => {
+  test("a read that was on its way when it was saved cannot bring the quick sort back", async () => {
+    const store = await opened();
+    holdReads = true;
+    store.hide();
+    store.show();
+    await vi.waitFor(() => expect(gets()).toHaveLength(2));
+    const done = store.startDueling();
+    await flush();
+    puts()[0].ok();
+    await done;
+    expect(store.getView().sort!.dueling).toBe(true);
+    gets()[1].ok({ queue: [], sorted: 5, loved: 0, total: 5, dueling: false });
+    await flush();
+    expect(store.getView().sort!.dueling).toBe(true);
   });
 });

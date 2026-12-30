@@ -62,3 +62,18 @@ test("a film TMDB could not find is looked up again on the next run", async () =
   expect(await setupDb(me)).toEqual({ notFound: [] });
   expect(await rows()).toHaveLength(210);
 });
+
+test("a first setup that fails halfway keeps its films, and the next run only fetches the rest", async () => {
+  await fake({ downAfter: 100 });
+  await expect(setupDb(me)).rejects.toThrow();
+  const stored = (await getPool().query("select count(*)::int n from films")).rows[0].n as number;
+  expect(stored).toBeGreaterThan(20);
+  expect(stored).toBeLessThan(210);
+
+  await fake({});
+  expect(await setupDb(me)).toEqual({ notFound: [] });
+  expect(await tmdbRequests()).toBeLessThanOrEqual(2 * (210 - stored));
+  expect(await rows()).toHaveLength(210);
+  const { rows: states } = await getPool().query("select distinct state from library where owner_email = $1", [me]);
+  expect(states).toEqual([{ state: "unsorted" }]);
+});

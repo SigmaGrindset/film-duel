@@ -114,6 +114,33 @@ test("a login that took too long ends on our own page, not the login library's",
   expect(reply.headers.get("location")).toMatch(/^(http:\/\/localhost:3100)?\/\?error=/);
 });
 
+describe("starting a Google login", () => {
+  const start = (body: object) =>
+    getAuth().handler(
+      new Request("http://localhost:3100/api/auth/sign-in/social", {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost:3100" },
+        body: JSON.stringify({ provider: "google", callbackURL: "/", ...body }),
+      }),
+    );
+  const stored = async () => (await getPool().query("select count(*)::int as n from verification")).rows[0].n;
+
+  test("a stranger can't fill the database through it", async () => {
+    await getPool().query("delete from verification");
+    const reply = await start({ additionalData: { junk: "x".repeat(100_000) } });
+    expect(reply.status).toBe(200);
+    expect(await stored()).toBe(0);
+  });
+
+  test("a normal login still goes to Google", async () => {
+    const reply = await start({});
+    expect(reply.status).toBe(200);
+    expect(((await reply.json()) as { url: string }).url).toMatch(/^https:\/\/accounts\.google\.com\//);
+    expect(reply.headers.get("set-cookie")).toContain("oauth_state=");
+    expect(await stored()).toBe(0);
+  });
+});
+
 test("using the app keeps you logged in for another 90 days, on every answer", async () => {
   const cookie = await header(me);
   const token = decodeURIComponent(cookie.split("=")[1]).split(".")[0];

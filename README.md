@@ -31,7 +31,7 @@ The tests need no database or services of their own: the database runs inside No
 
 ## Put it online
 
-1. Create a Postgres database, for example a free one on [Neon](https://neon.tech), and copy its connection string.
+1. Create a Postgres database, for example a free one on [Neon](https://neon.tech), and copy its connection string. Create it in Frankfurt (eu-central-1): the app runs there (`fra1` in `vercel.json`) and every request asks the database several things, so a database far away makes every tap slow.
 2. Create a Google login client (Google Cloud console, OAuth client for a web application). Its redirect address is `{BETTER_AUTH_URL}/api/auth/callback/google`, with your app's own address in place of `{BETTER_AUTH_URL}`.
 3. Create a project on [Vercel](https://vercel.com) from your fork of this repository and set these in its settings:
 
@@ -45,9 +45,11 @@ The tests need no database or services of their own: the database runs inside No
    | `GOOGLE_CLIENT_SECRET` | The Google login client's secret. |
    | `TMDB_TOKEN` | Your TMDB API read token. |
 
+   Set them for Production only, so that previews never hold the live database's address.
+
 4. Deploy to production.
 
-Every production deploy first runs `scripts/setup-online.ts`. It stops the deploy, and so keeps the old version online, when a setting is missing. Otherwise it creates the tables if they are not there (it is safe to run again), adds the films of the list to your library, and prints the films TMDB cannot find. Other deploys, such as previews, leave the database alone.
+Every production deploy first runs `scripts/setup-online.ts`. It stops the deploy, and so keeps the old version online, when a setting is missing or has spaces or line breaks around its value. Otherwise it creates the tables if they are not there (it is safe to run again), adds the films of the list to your library, and prints the films TMDB cannot find. Other deploys, such as previews, leave the database alone.
 
 A daily job (`vercel.json`, 05:00 UTC) updates the IMDb ratings, fetches what the suggestions need, deletes films nothing points to and refreshes film details older than 90 days.
 
