@@ -150,9 +150,13 @@ test("two clicks 50 ms apart on the same poster save one duel", async ({ page })
   await expect(halves(page)).toHaveCount(2);
   const box = (await halves(page).first().boundingBox())!;
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-  await page.mouse.click(x, y);
-  await page.waitForTimeout(50);
-  await page.mouse.click(x, y);
+  // Clicked from inside the page: on a busy computer two clicks sent from here can be much further apart.
+  await page.evaluate(async ([x, y]) => {
+    const click = () => document.elementFromPoint(x, y)!.closest("button")!.click();
+    click();
+    await new Promise((done) => setTimeout(done, 50));
+    click();
+  }, [x, y]);
   await page.waitForTimeout(800);
   expect(await savedDuels()).toHaveLength(1);
 });

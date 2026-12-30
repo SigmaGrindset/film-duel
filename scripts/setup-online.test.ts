@@ -60,6 +60,36 @@ describe("the live app with settings missing", () => {
   }, 30_000);
 });
 
+describe("the live app with a badly pasted setting", () => {
+  test.each([[" "], ["\n"], ["\r\n"], ["\t"]])("a value with %j around it stops the deploy before the database, and is named without its value", async (pad) => {
+    const { code, out } = await run({ OWNER_EMAIL: `${pad}${me}${pad}` });
+    expect(code).toBe(1);
+    expect(out).toContain("OWNER_EMAIL");
+    for (const other of SETTINGS.filter((s) => s !== "OWNER_EMAIL")) expect(out).not.toContain(other);
+    expect(out).not.toContain(me);
+    expect(await libraryRows()).toBe(0);
+    expect(await tmdbRequests()).toBe(0);
+  }, 30_000);
+
+  test("all seven are named when all have a space, and nothing is stored", async () => {
+    const { code, out } = await run(Object.fromEntries(SETTINGS.map((name) => [name, `${process.env[name]} `])));
+    expect(code).toBe(1);
+    for (const name of SETTINGS) expect(out).toContain(name);
+    expect(await libraryRows()).toBe(0);
+    expect(await tmdbRequests()).toBe(0);
+    noValueShown(out);
+  }, 30_000);
+
+  test("a missing one and a badly pasted one are named in the same run", async () => {
+    const { code, out } = await run({ TMDB_TOKEN: "", OWNER_EMAIL: `${me}\n` });
+    expect(code).toBe(1);
+    expect(out).toContain("TMDB_TOKEN");
+    expect(out).toContain("OWNER_EMAIL");
+    for (const other of SETTINGS.filter((s) => !["TMDB_TOKEN", "OWNER_EMAIL"].includes(s))) expect(out).not.toContain(other);
+    expect(await libraryRows()).toBe(0);
+  }, 30_000);
+});
+
 describe("the live app with all settings", () => {
   test("the films are in the owner's library, nothing secret is printed, and it ends", async () => {
     const { code, out } = await run({});

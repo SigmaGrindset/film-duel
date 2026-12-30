@@ -1,24 +1,17 @@
 import { headers } from "next/headers";
 import { Suspense, type ReactNode } from "react";
 import { visitor } from "@/server/owner";
-import { Frame } from "./Frame";
 import { Login } from "./Login";
 import { NotInvited } from "./NotInvited";
-import type { TabId } from "./Tabs";
+import { Opening } from "./Opening";
 
 /**
- * Every page goes through here. It shows the frame at once, then the page for the owner, "Not invited yet" for a
- * stranger and the login for nobody. The page's own content is only built for the owner.
+ * Every page goes through here, from the layout. It shows the frame at once, then the page for the owner, "Not invited yet"
+ * for a stranger and the login for nobody. The page's own content is only built for the owner.
  */
-export function Door({ tab, children }: { tab?: TabId; children: ReactNode }) {
+export function Door({ children }: { children: ReactNode }) {
   return (
-    <Suspense
-      fallback={
-        <Frame current={tab}>
-          <p className="notice" role="status">Opening your films</p>
-        </Frame>
-      }
-    >
+    <Suspense fallback={<Opening />}>
       <Guard>{children}</Guard>
     </Suspense>
   );

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { BackOnline } from "@/ui/BackOnline";
+import { TryAgain } from "@/ui/TryAgain";
 
 export const metadata: Metadata = { title: "Offline", robots: { index: false } };
 
@@ -10,12 +10,7 @@ export default function OfflinePage() {
       <div>
         <h1>You&apos;re offline</h1>
         <p>Film Duel needs a connection. Duel answers you already gave are kept on this phone and sent when you&apos;re back online.</p>
-        {/* A plain link: a full load, so the app starts again and sends the waiting answers. */}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a className="primary" href="/">
-          Try again
-        </a>
-        <BackOnline />
+        <TryAgain />
       </div>
     </main>
   );

@@ -25,10 +25,14 @@ export async function setupDb(ownerEmail: string): Promise<{ notFound: string[] 
   const known = new Set(have.rows.map((r) => r.imdb_id));
   const todo = watched.filter((w) => !known.has(w.imdbId));
 
-  const ids = await inBatches(todo, (w) => findByImdbId(w.imdbId));
+  // Each film is saved as soon as it arrives, so a run that fails halfway does not start from zero.
+  const ids = await inBatches(todo, async (w) => {
+    const id = await findByImdbId(w.imdbId);
+    if (id !== null) await saveDetails(await filmDetails(id));
+    return id;
+  });
   const notFound = todo.filter((_, i) => ids[i] === null).map((w) => `${w.title} (${w.year})`);
   const found = ids.filter((id): id is number => id !== null);
-  for (const film of await inBatches(found, (id) => filmDetails(id))) await saveDetails(film);
 
   await pool.query(
     `insert into library (owner_email, film_id, state)

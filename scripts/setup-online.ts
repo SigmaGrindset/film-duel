@@ -9,7 +9,13 @@ async function main() {
     return console.log("Not the live app, so the database stays as it is");
   }
   const missing = NEEDED.filter((name) => !process.env[name]?.trim());
-  if (missing.length) throw new Error(`Missing in Vercel's settings: ${missing.join(", ")}`);
+  // A space or line break pasted around a value can't be seen in Vercel's settings, but it ends up in the address or the email.
+  const padded = NEEDED.filter((name) => !missing.includes(name) && process.env[name] !== process.env[name]!.trim());
+  const problems = [
+    missing.length && `Missing in Vercel's settings: ${missing.join(", ")}`,
+    padded.length && `Spaces or line breaks around the value in Vercel's settings: ${padded.join(", ")}`,
+  ].filter(Boolean);
+  if (problems.length) throw new Error(problems.join(". "));
   const { notFound } = await setupDb(process.env.OWNER_EMAIL!);
   if (notFound.length) console.log(`TMDB cannot find ${notFound.length} films:\n${notFound.join("\n")}`);
   await getPool().end();

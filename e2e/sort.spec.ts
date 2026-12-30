@@ -5,7 +5,7 @@ import {
   afterNewFilm, expect, openTab, expectNoScroll, expectNoSidewaysScroll, firstFilms, freshOwner, liked, owner, test, uniqueEmail, unsorted,
 } from "./helpers";
 
-const paths = ["/", "/for-you", "/watchlist", "/my-films", "/settings"];
+const paths = ["/", "/for-you", "/watchlist", "/watchlist/add", "/my-films", "/my-films/add", "/settings"];
 const heading = (page: import("@playwright/test").Page) => page.getByRole("heading");
 const answer = (page: import("@playwright/test").Page, name: string) => page.getByRole("button", { name, exact: true });
 const notSaved = (page: import("@playwright/test").Page) => page.getByRole("alert").filter({ hasText: "Not saved. Try again" });
