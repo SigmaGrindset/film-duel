@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { gzipSync } from "node:zlib";
 import { readWatched } from "./watched-films";
 
-type Control = { down?: boolean; missing?: string[]; badRatings?: boolean };
+type Control = { down?: boolean; downAfter?: number; missing?: string[]; badRatings?: boolean }; // downAfter: TMDB fails after that many requests
 
 let control: Control = {};
 let tmdbRequests = 0;
@@ -35,7 +35,7 @@ export async function startFakeServices(port: number): Promise<{ stop(): Promise
     }
     if (url.pathname.startsWith("/3/")) {
       tmdbRequests++;
-      if (control.down) return send(500, { status_message: "down" });
+      if (control.down || (control.downAfter !== undefined && tmdbRequests > control.downAfter)) return send(500, { status_message: "down" });
       return tmdb(url, send);
     }
     send(404, {});

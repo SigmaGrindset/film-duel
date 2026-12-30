@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { getAuth } from "@/server/auth";
 import { getPool } from "@/server/db";
+import { fake } from "../../../scripts/fake-services";
 import { saveBriefs } from "@/server/films";
 import { loadRanked, place, setPlace } from "@/server/library";
 import { visitor } from "@/server/owner";
@@ -9,7 +10,10 @@ import { loginCookies } from "../../../e2e/login";
 import * as duels from "./duels/route";
 import * as duel from "./duels/[id]/route";
 import * as library from "./library/[filmId]/route";
+import * as premises from "./premises/[filmId]/route";
 import * as sort from "./sort/route";
+import * as suggestions from "./suggestions/route";
+import * as refresh from "./suggestions/refresh/route";
 
 const me = process.env.OWNER_EMAIL!;
 const as: Record<string, string> = {};
@@ -390,5 +394,116 @@ describe("duels", () => {
     expect((await post(as[who], answer(u1))).status).toBe(status);
     expect((await undo(as[who], u2)).status).toBe(status);
     expect((await rows()).map((r) => r.id)).toEqual([u2]);
+  });
+});
+
+describe("for you", () => {
+  const base = "http://localhost:3100/api";
+  const getCards = (cookie: string) => suggestions.GET(new Request(`${base}/suggestions`, { headers: { cookie } }));
+  const fill = (cookie: string) => refresh.POST(new Request(`${base}/suggestions/refresh`, { method: "POST", headers: { cookie } }));
+  const premise = (method: "PUT" | "DELETE", cookie: string, filmId: string) =>
+    premises[method](new Request(`${base}/premises/${filmId}`, { method, headers: { cookie } }), { params: Promise.resolve({ filmId }) });
+  const hiddenPremises = async () => (await getPool().query("select film_id from hidden_premises order by 1")).rows.map((r) => r.film_id);
+  const favourites = [2, 9, 18, 27, 36];
+  const noMinimum = () => getPool().query("insert into settings (owner_email, min_rating) values ($1, null)", [me]);
+
+  beforeEach(async () => {
+    await fake({});
+    await saveBriefs(favourites.map((n) => film(n)));
+    for (const n of favourites) await setPlace(me, n, loved);
+  });
+
+  test.each([
+    ["nobody", 401],
+    ["unverified", 401],
+    ["stranger", 403],
+  ])("%s gets %i on all four routes and changes nothing", async (who, status) => {
+    expect((await getCards(as[who])).status).toBe(status);
+    expect((await fill(as[who])).status).toBe(status);
+    expect((await premise("PUT", as[who], "2")).status).toBe(status);
+    expect((await premise("DELETE", as[who], "2")).status).toBe(status);
+    expect(await hiddenPremises()).toEqual([]);
+    expect((await getPool().query("select 1 from films where detailed_at is not null")).rowCount).toBe(0);
+  });
+
+  test("the refresh route may run for 5 minutes", () => expect(refresh.maxDuration).toBe(300));
+
+  test("before the first fill there are no cards and it is not complete, after it there are cards and it is", async () => {
+    const first = await getCards(as.owner);
+    expect(first.status).toBe(200);
+    expect(first.headers.get("cache-control")).toContain("no-store");
+    expect(await first.json()).toEqual({ cards: [], loved: 5, complete: false });
+    const reply = await fill(as.owner);
+    expect(reply.status).toBe(204);
+    expect(reply.body).toBeNull();
+    expect(reply.headers.get("cache-control")).toContain("no-store");
+    const { cards, complete } = await (await getCards(as.owner)).json();
+    expect(complete).toBe(true);
+    expect(cards.length).toBeGreaterThan(0);
+  });
+
+  test("the answer holds only the card's own fields: no overview, no dropped sentence, no raw IMDb or TMDB numbers", async () => {
+    await fill(as.owner);
+    await noMinimum();
+    const text = await (await getCards(as.owner)).text();
+    const { cards } = JSON.parse(text);
+    expect(cards.find((c: { id: number }) => c.id === 9004)).toBeTruthy();
+    for (const card of cards) {
+      expect(Object.keys(card).sort()).toEqual(["genres", "id", "imdbRating", "matches", "posterPath", "premise", "runtime", "title", "year"]);
+    }
+    expect(text).not.toContain("overview");
+    expect(text).not.toContain("shocking twist");
+    expect(text).not.toContain("A man arrives");
+    expect(text.toLowerCase()).not.toContain("tmdb");
+    expect(text).not.toContain("tt00");
+  });
+
+  test("a film's premise can be hidden and shown again, any number of times", async () => {
+    await fill(as.owner);
+    const premiseOf = async (id: number) => (await (await getCards(as.owner)).json()).cards.find((c: { id: number }) => c.id === id).premise;
+    const id = (await (await getCards(as.owner)).json()).cards[0].id;
+    expect(await premiseOf(id)).toEqual(expect.any(String));
+    for (const method of ["PUT", "PUT"] as const) {
+      const reply = await premise(method, as.owner, String(id));
+      expect(reply.status).toBe(204);
+      expect(reply.body).toBeNull();
+    }
+    expect(await hiddenPremises()).toEqual([id]);
+    expect(await premiseOf(id)).toBeNull();
+    for (const method of ["DELETE", "DELETE"] as const) expect((await premise(method, as.owner, String(id))).status).toBe(204);
+    expect(await hiddenPremises()).toEqual([]);
+    expect(await premiseOf(id)).toEqual(expect.any(String));
+  });
+
+  test("hiding a premise for an unknown film gets 404 and a bad id gets 400, on both methods", async () => {
+    for (const method of ["PUT", "DELETE"] as const) {
+      expect((await premise(method, as.owner, "123456789")).status).toBe(404);
+      for (const id of ["abc", "-1", "1.5", "0x10", "99999999999", ""]) expect((await premise(method, as.owner, id)).status, id).toBe(400);
+    }
+    expect(await hiddenPremises()).toEqual([]);
+  });
+
+  test("with TMDB down, refresh gives 503 and the stored cards still load", async () => {
+    await fill(as.owner);
+    const stored = await (await getCards(as.owner)).json();
+    await getPool().query("update films set recommended_at = now() - interval '31 days' where id = 2");
+    await fake({ down: true });
+    const reply = await fill(as.owner);
+    expect(reply.status).toBe(503);
+    expect(await reply.json()).toEqual({ error: "TMDB is unavailable" });
+    const again = await (await getCards(as.owner)).json();
+    expect(again.cards).toEqual(stored.cards);
+    expect(again.complete).toBe(false);
+  });
+
+  test("when only IMDb fails, refresh gives 503 with its own message and keeps what TMDB gave", async () => {
+    await fake({ badRatings: true });
+    const reply = await fill(as.owner);
+    expect(reply.status).toBe(503);
+    expect(await reply.json()).toEqual({ error: "IMDb is unavailable" });
+    expect((await getPool().query("select 1 from films where detailed_at is not null")).rowCount).toBeGreaterThan(5);
+    await fake({});
+    expect((await fill(as.owner)).status).toBe(204);
+    expect((await (await getCards(as.owner)).json()).complete).toBe(true);
   });
 });

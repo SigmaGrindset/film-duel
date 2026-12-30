@@ -5,8 +5,11 @@
 export function createSaveQueue(onIdle: () => void) {
   let tail: Promise<unknown> = Promise.resolve();
   let pending = 0;
+  let waiting: (() => void)[] = [];
   return {
     pending: () => pending,
+    /** Resolves when no save is running: at once when none is. */
+    idle: () => (pending === 0 ? Promise.resolve() : new Promise<void>((resolve) => waiting.push(resolve))),
     add(save: () => Promise<unknown>, onFail: (error: unknown) => void) {
       pending++;
       tail = tail
@@ -14,7 +17,12 @@ export function createSaveQueue(onIdle: () => void) {
         .catch(onFail)
         .then(() => {
           pending--;
-          if (pending === 0) onIdle();
+          if (pending === 0) {
+            const done = waiting;
+            waiting = [];
+            done.forEach((resolve) => resolve());
+            onIdle();
+          }
         });
     },
   };

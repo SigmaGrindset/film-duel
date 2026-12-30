@@ -15,6 +15,9 @@ export type FilmDetails = FilmBrief & { imdbId: string | null; runtime: number |
 /** TMDB could not be reached or kept failing. Callers show "try again later" and keep what they have. */
 export class TmdbDown extends Error {}
 
+/** TMDB does not know this film or person (404). Callers treat it as looked up, with nothing found. */
+export class TmdbNotFound extends Error {}
+
 type RawFilm = {
   id: number;
   title: string;
@@ -55,6 +58,7 @@ async function get(path: string, params: Record<string, string> = {}): Promise<R
 
 async function getJson<T>(path: string, params?: Record<string, string>): Promise<T> {
   const res = await get(path, params);
+  if (res.status === 404) throw new TmdbNotFound(`TMDB does not know ${path}`);
   if (!res.ok) throw new Error(`TMDB answered ${res.status} for ${path}`);
   try {
     return (await res.json()) as T;

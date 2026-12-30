@@ -106,3 +106,30 @@ export async function expectNoScroll(page: Page) {
 export const afterNewFilm = (page: Page) => page.waitForTimeout(300);
 
 export const uniqueEmail = () => `stranger-${randomUUID().slice(0, 8)}@example.com`;
+
+/** The owner has these films Loved (the first 210 films by votes), the rest unsorted, and For you is open. */
+export async function lovedFilms(page: Page, count = 8) {
+  const ids = await firstFilms(count);
+  await freshOwner(page, Object.fromEntries(ids.map((id) => [id, loved])));
+  await page.goto("/for-you");
+}
+
+/** A film sorted as "loved". */
+export const loved: Place = { state: "sorted", tap: "loved", skipped: false };
+
+/**
+ * Forgets the stored recommendations and the directors' films, as before a first visit to For you. The favourites' own
+ * director links stay, so their filmographies are fetched again. Film data is shared by all tests, so this is for the ones that need it.
+ */
+export async function forgetSuggestions() {
+  const pool = getPool();
+  await pool.query("delete from recommendations");
+  await pool.query("delete from directed where film_id not in (select film_id from library where owner_email = $1 and state = 'sorted')", [owner()]);
+  await pool.query("update films set recommended_at = null");
+  await pool.query("update directors set films_at = null");
+}
+
+/** Shows every film, whatever its rating. */
+export async function noMinimumRating() {
+  await getPool().query("insert into settings (owner_email, min_rating) values ($1, null) on conflict (owner_email) do update set min_rating = null", [owner()]);
+}

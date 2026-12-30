@@ -1,5 +1,5 @@
 import { attachDatabasePool } from "@vercel/functions";
-import { Pool, types } from "pg";
+import { Pool, types, type PoolClient } from "pg";
 
 /** Numbers read as numbers and dates as plain text (YYYY-MM-DD), so no day shifts by time zone. Timestamps stay Dates. */
 const NUMERIC = 1700, DATE = 1082, BIGINT = 20;
@@ -29,4 +29,20 @@ export function getPool(): Pool {
     attachDatabasePool(pool);
   }
   return pool;
+}
+
+/** Runs the work in one transaction: committed when it finishes, rolled back when it throws. The work must not ask the pool for another connection. */
+export async function inTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await getPool().connect();
+  try {
+    await client.query("begin");
+    const result = await work(client);
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }

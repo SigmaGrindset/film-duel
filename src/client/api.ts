@@ -35,10 +35,10 @@ function sendToFrontPage(): boolean {
 
 /**
  * Asks the server and gives back its JSON (nothing for a 204). Changes are sent with `keepalive`, so a tap just before
- * closing the app is not lost. When the login has ended the browser goes to `/` and this fails with `leaving` set.
+ * closing the app is not lost. `giveUpAfter` (ms) is for the rare request that may run for minutes. When the login has ended the browser goes to `/` and this fails with `leaving` set.
  */
-export async function call<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
-  const { method = "GET", body } = options;
+export async function call<T>(path: string, options: { method?: string; body?: unknown; giveUpAfter?: number } = {}): Promise<T> {
+  const { method = "GET", body, giveUpAfter = GIVE_UP_AFTER } = options;
   let response: Response;
   try {
     response = await fetch(path, {
@@ -47,7 +47,7 @@ export async function call<T>(path: string, options: { method?: string; body?: u
       headers: body === undefined ? undefined : { "content-type": "application/json" },
       keepalive: method !== "GET",
       cache: "no-store",
-      signal: AbortSignal.timeout(GIVE_UP_AFTER),
+      signal: AbortSignal.timeout(giveUpAfter),
     });
   } catch {
     throw new Offline();
