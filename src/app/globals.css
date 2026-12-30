@@ -144,7 +144,7 @@ button:disabled{cursor:default}
 .film-buttons .quiet{padding:0 8px}
 /* Pressed while its four buttons are open */
 .film-buttons .quiet[aria-expanded=true]{border-color:var(--soft);background:var(--panel);color:var(--ink)}
-.pick{display:grid;grid-template-columns:repeat(3,1fr) .9fr;gap:8px;margin-top:8px}
+.pick{display:grid;grid-template-columns:repeat(3,1fr) .9fr;gap:8px;margin-top:8px;scroll-margin-bottom:12px}
 .pick .answer,.pick .quiet{min-height:var(--big);padding:0;font-size:19px}
 .pick .quiet{font-size:17px}
 .unsaved{margin-top:10px;padding:9px 14px;border:1px solid var(--loved);border-radius:var(--radius);background:var(--alert-bg);color:var(--alert-ink);font-weight:600}
@@ -152,6 +152,33 @@ button:disabled{cursor:default}
 .slim p:first-child{flex:1 1 0;overflow-wrap:anywhere}
 .slim .unsaved{flex:1 0 100%;margin-top:0}
 .end{padding:28px 0 36px;text-align:center;color:var(--soft)}
+
+/* Watchlist and Add a film: a row under the title that stays while the list scrolls */
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--gap);padding:4px max(var(--edge),env(safe-area-inset-right)) 8px max(var(--edge),env(safe-area-inset-left));border-bottom:1px solid var(--line)}
+.switch{display:flex;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.switch button{min-height:var(--tap);padding:0 14px;color:var(--soft);font-weight:600}
+.switch button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:inset 0 -3px 0 var(--liked)}
+.add-link{display:inline-flex;align-items:center;justify-content:center;margin-left:auto;padding:0 14px;text-decoration:none}
+.pair-buttons .primary{min-height:var(--tap);padding:0 8px;font-size:17px}
+.back{display:grid;place-items:center;width:var(--tap);height:var(--tap);margin-left:-14px;color:var(--soft)}
+.search{flex:1 1 100%}
+.search input{width:100%;min-height:var(--big);padding:0 16px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);color:var(--ink);font:inherit;font-size:19px}
+.search input::placeholder{color:var(--soft)}
+.search input:focus-visible{border-color:var(--liked);outline:0}
+/* A search result is a compact row. A film without a poster keeps the same size. */
+.result{padding:14px 0;border-bottom:1px solid var(--line)}
+.result-head{display:grid;grid-template-columns:64px 1fr;gap:14px;align-items:start}
+.result .poster{width:100%;height:auto;aspect-ratio:2/3;box-shadow:0 4px 12px rgba(0,0,0,.55)}
+.result .poster.blank{padding:0;border-radius:3px}
+.result .poster.blank span{display:none}
+.result-info{display:flex;flex-direction:column;gap:4px;min-height:96px}
+.result h2{margin:0;font:800 24px/1.05 var(--title);letter-spacing:.01em;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.state{display:flex;align-items:center;min-height:var(--tap);color:var(--ink);font-weight:600}
+.result-line{display:flex;flex-wrap:wrap;align-items:center;column-gap:12px;margin-top:6px}
+.result-buttons{display:flex;gap:8px}
+.result-buttons .primary{min-height:var(--tap);padding:0 14px;font-size:17px}
+.result-buttons .quiet{padding:0 14px}
+.result-buttons .quiet[aria-expanded=true]{border-color:var(--soft);background:var(--panel);color:var(--ink)}
 
 @media (prefers-reduced-motion: no-preference){
   .answer,.quiet,.primary{transition:transform .08s}

@@ -4,6 +4,9 @@ import { readWatched } from "./watched-films";
 
 type Control = { down?: boolean; downAfter?: number; missing?: string[]; badRatings?: boolean }; // downAfter: TMDB fails after that many requests
 
+/** The one title the fake search finds nothing for. */
+export const NOTHING = "Zzyzx Nothing";
+
 let control: Control = {};
 let tmdbRequests = 0;
 
@@ -74,8 +77,10 @@ function tmdb(url: URL, send: (status: number, body: unknown) => void) {
     return send(200, { movie_results: isMissing(n) ? [] : [{ id: n }] });
   }
   if (path === "/search/movie") {
-    const wanted = url.searchParams.get("query")?.match(/^Film (\d+)$/);
-    const ids = wanted ? [Number(wanted[1])] : [1, 2, 3, 4, 5];
+    const query = url.searchParams.get("query");
+    const wanted = query?.match(/^Film (\d+)$/);
+    // One title finds nothing, for the "No films found" screen.
+    const ids = query === NOTHING ? [] : wanted ? [Number(wanted[1])] : [1, 2, 3, 4, 5];
     return send(200, { page: 1, results: ids.map(brief), total_pages: 1 });
   }
   const recs = path.match(/^\/movie\/(\d+)\/recommendations$/);

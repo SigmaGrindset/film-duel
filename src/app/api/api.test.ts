@@ -3,7 +3,9 @@ import { getAuth } from "@/server/auth";
 import { getPool } from "@/server/db";
 import { fake } from "../../../scripts/fake-services";
 import { saveBriefs } from "@/server/films";
-import { loadRanked, place, setPlace } from "@/server/library";
+import { fillIn } from "@/server/refresh";
+import { directorPointers, suggest, type Candidate, type Pointer } from "@/taste/suggest";
+import { loadRanked, place, setPlace, type Place } from "@/server/library";
 import { visitor } from "@/server/owner";
 import { emptyTables, film } from "@/server/test-helpers";
 import { loginCookies } from "../../../e2e/login";
@@ -14,6 +16,8 @@ import * as premises from "./premises/[filmId]/route";
 import * as sort from "./sort/route";
 import * as suggestions from "./suggestions/route";
 import * as refresh from "./suggestions/refresh/route";
+import * as search from "./search/route";
+import * as watchlist from "./watchlist/route";
 
 const me = process.env.OWNER_EMAIL!;
 const as: Record<string, string> = {};
@@ -505,5 +509,320 @@ describe("for you", () => {
     await fake({});
     expect((await fill(as.owner)).status).toBe(204);
     expect((await (await getCards(as.owner)).json()).complete).toBe(true);
+  });
+});
+
+describe("the watchlist and adding films", () => {
+  const base = "http://localhost:3100/api";
+  const onList: Place = { state: "watchlist", tap: null, skipped: false };
+  const favourites = [2, 9, 18, 27, 36];
+  const post = (cookie: string, body: unknown, filmId = "3") =>
+    library.POST(new Request(`${base}/library/${filmId}`, { method: "POST", headers: { cookie }, body: typeof body === "string" ? body : JSON.stringify(body) }), {
+      params: Promise.resolve({ filmId }),
+    });
+  const getList = (cookie: string) => watchlist.GET(new Request(`${base}/watchlist`, { headers: { cookie } }));
+  const find = (cookie: string, title: string | null) =>
+    search.GET(new Request(`${base}/search${title === null ? "" : `?title=${encodeURIComponent(title)}`}`, { headers: { cookie } }));
+  const dated = (id: number, date: string) => getPool().query("update library set added_at = $2 where film_id = $1", [id, date]);
+  const addedAt = async (id: number) => (await getPool().query("select added_at from library where film_id = $1", [id])).rows[0].added_at as Date;
+  const everything = async () => (await getPool().query("select owner_email, film_id, state, tap, skipped, added_at from library order by 1, 2")).rows;
+
+  beforeEach(() => fake({}));
+
+  describe("who gets in", () => {
+    test.each([
+      ["nobody", 401],
+      ["unverified", 401],
+      ["stranger", 403],
+    ])("%s gets %i on all three routes and changes nothing", async (who, status) => {
+      expect((await getList(as[who])).status).toBe(status);
+      expect((await find(as[who], "Film 3")).status).toBe(status);
+      expect((await post(as[who], onList)).status).toBe(status);
+      expect(await everything()).toEqual([]);
+      expect((await getPool().query("select 1 from films where id = 3")).rowCount).toBe(0);
+    });
+  });
+
+  describe("adding a film", () => {
+    test("the route may run for a minute", () => expect(library.maxDuration).toBe(60));
+
+    test("a new film is added, then the same request says already", async () => {
+      const first = await post(as.owner, onList);
+      expect(first.status).toBe(200);
+      expect(first.headers.get("cache-control")).toContain("no-store");
+      expect(await first.json()).toEqual({ result: "added" });
+      expect(await place(me, 3)).toEqual(onList);
+      expect(await (await post(as.owner, onList)).json()).toEqual({ result: "already" });
+    });
+
+    test.each([
+      [{ state: "sorted", tap: "liked", skipped: false }],
+      [{ state: "unsorted", tap: null, skipped: false }],
+    ])("a film can be added as %j", async (body) => {
+      expect(await (await post(as.owner, body)).json()).toEqual({ result: "added" });
+      expect(await place(me, 3)).toEqual(body);
+    });
+
+    test("a seen film is never reset", async () => {
+      await saveBriefs([film(3)]);
+      await setPlace(me, 3, loved);
+      expect(await (await post(as.owner, onList)).json()).toEqual({ result: "already" });
+      expect(await place(me, 3)).toEqual(loved);
+    });
+
+    test.each([
+      ["hidden", { state: "hidden", tap: null, skipped: false }],
+      ["none", { state: "none", tap: null, skipped: false }],
+      ["unranked", { state: "unranked", tap: "loved", skipped: false }],
+      ["sorted without a tap", { state: "sorted", tap: null, skipped: false }],
+      ["a watchlist film with a tap", { ...onList, tap: "loved" }],
+      ["an unsorted film with a tap", { state: "unsorted", tap: "loved", skipped: false }],
+      ["an unknown state", { ...onList, state: "seen" }],
+      ["no skipped", { state: "watchlist", tap: null }],
+      ["not json", "{"],
+      ["empty", ""],
+    ])("%s gets 400 and adds nothing", async (_name, body) => {
+      expect((await post(as.owner, body)).status).toBe(400);
+      expect(await everything()).toEqual([]);
+    });
+
+    test.each(["abc", "-1", "1.5", "0x10", "99999999999"])("the film id %s gets 400", async (id) => {
+      expect((await post(as.owner, onList, id)).status).toBe(400);
+      expect(await everything()).toEqual([]);
+    });
+
+    test("a film TMDB does not know gets 404", async () => {
+      expect((await post(as.owner, onList, "9999999")).status).toBe(404);
+      expect(await everything()).toEqual([]);
+    });
+
+    test("with TMDB down it gives 503 and adds nothing, but a film that cannot change still answers", async () => {
+      await fake({ down: true });
+      const reply = await post(as.owner, onList);
+      expect(reply.status).toBe(503);
+      expect(await reply.json()).toEqual({ error: "TMDB is unavailable" });
+      expect(await everything()).toEqual([]);
+      await saveBriefs([film(4)]);
+      await setPlace(me, 4, loved);
+      expect(await (await post(as.owner, onList, "4")).json()).toEqual({ result: "already" });
+    });
+
+    test("when the ratings fail the film is still added", async () => {
+      await fake({ badRatings: true });
+      expect(await (await post(as.owner, onList)).json()).toEqual({ result: "added" });
+    });
+  });
+
+  describe("undo", () => {
+    test("PUT with undo puts a film back on the watchlist with its old date, without undo it is dated now", async () => {
+      await saveBriefs([film(1)]);
+      await setPlace(me, 1, onList);
+      await dated(1, "2020-01-01");
+      expect((await put(as.owner, { state: "hidden", tap: null, skipped: false })).status).toBe(204);
+      expect((await put(as.owner, { ...onList, undo: true })).status).toBe(204);
+      expect(await addedAt(1)).toEqual(new Date("2020-01-01"));
+      await put(as.owner, loved);
+      await put(as.owner, onList);
+      expect(Date.now() - (await addedAt(1)).getTime()).toBeLessThan(60_000);
+    });
+
+    test("undo must be a boolean, and the place is saved without it", async () => {
+      expect((await put(as.owner, { ...onList, undo: "yes" })).status).toBe(400);
+      expect((await place(me, 1)).state).toBe("none");
+      expect((await put(as.owner, { ...onList, undo: false })).status).toBe(204);
+      expect(await place(me, 1)).toEqual(onList);
+    });
+  });
+
+  describe("search", () => {
+    test("gives the tiles in TMDB's order, with where each film is, and nothing else", async () => {
+      await saveBriefs([film(2), film(3), film(4), film(5)]);
+      await setPlace(me, 2, loved);
+      await setPlace(me, 3, onList);
+      await setPlace(me, 4, { state: "hidden", tap: null, skipped: false });
+      await setPlace(me, 5, { state: "none", tap: null, skipped: false });
+      const reply = await find(as.owner, "anything");
+      expect(reply.status).toBe(200);
+      expect(reply.headers.get("cache-control")).toContain("no-store");
+      const text = await reply.text();
+      const { films } = JSON.parse(text);
+      expect(films.map((f: { id: number }) => f.id)).toEqual([1, 2, 3, 4, 5]);
+      expect(films.map((f: { place: string }) => f.place)).toEqual(["none", "sorted", "watchlist", "hidden", "none"]);
+      for (const f of films) expect(Object.keys(f).sort()).toEqual(["id", "place", "posterPath", "title", "year"]);
+      expect(films[0]).toEqual({ id: 1, title: "Film 1", year: 2000, posterPath: "/poster1.jpg", place: "none" });
+      expect(text).not.toContain("overview");
+      expect(text).not.toContain("story of film");
+      expect(text).not.toContain("imdb");
+    });
+
+    test("a film without a poster still comes through", async () => {
+      const { films } = await (await find(as.owner, "Film 9001")).json();
+      expect(films).toEqual([{ id: 9001, title: "Film 9001", year: 2000, posterPath: null, place: "none" }]);
+    });
+
+    test("searching stores nothing", async () => {
+      await find(as.owner, "anything");
+      expect((await getPool().query("select id from films")).rows).toEqual([{ id: 1 }]); // the one every test starts with
+      expect(await everything()).toEqual([]);
+    });
+
+    test("another person's answers are not shown", async () => {
+      await saveBriefs([film(1)]);
+      await setPlace("other@example.com", 1, loved);
+      expect((await (await find(as.owner, "Film 1")).json()).films[0].place).toBe("none");
+    });
+
+    test("the title is trimmed and reaches TMDB unchanged, special characters and all", async () => {
+      const title = `Tom & Jerry #1: café "x" 'y' 100% + more?`;
+      const spy = vi.spyOn(globalThis, "fetch");
+      try {
+        expect((await find(as.owner, `  ${title}\n `)).status).toBe(200);
+        const sent = spy.mock.calls.map(([u]) => new URL(u instanceof Request ? u.url : String(u))).find((u) => u.pathname.endsWith("/search/movie"));
+        expect(sent?.searchParams.get("query")).toBe(title);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test.each([[null], [""], ["   "], ["x".repeat(201)], ["  " + "x".repeat(201) + "  "]])("the title %j gets 400", async (title) => {
+      expect((await find(as.owner, title)).status).toBe(400);
+    });
+
+    test("a title of 200 characters is fine, also with spaces around it", async () => {
+      expect((await find(as.owner, " " + "x".repeat(200) + " ")).status).toBe(200);
+    });
+
+    test("with TMDB down it gives 503", async () => {
+      await fake({ down: true });
+      const reply = await find(as.owner, "Film 1");
+      expect(reply.status).toBe(503);
+      expect(await reply.json()).toEqual({ error: "TMDB is unavailable" });
+    });
+  });
+
+  describe("the list", () => {
+    const listed = async (cookie = as.owner) => (await (await getList(cookie)).json()).cards as {
+      id: number; title: string; addedAt: string; score: number; matches: string[]; premise: string | null;
+    }[];
+
+    test("is empty for a new person", async () => {
+      const reply = await getList(as.owner);
+      expect(reply.status).toBe(200);
+      expect(reply.headers.get("cache-control")).toContain("no-store");
+      expect(await reply.json()).toEqual({ cards: [] });
+    });
+
+    describe("with 5 films loved and their lists stored", () => {
+      beforeEach(async () => {
+        await saveBriefs(favourites.map((n) => film(n)));
+        for (const n of favourites) await setPlace(me, n, loved);
+        await fillIn(me);
+      });
+
+      test("newest first, equal dates by film id, as ISO dates", async () => {
+        for (const n of [10, 11, 12, 13, 14]) await setPlace(me, n, onList);
+        await dated(10, "2024-05-01T10:00:00.000Z");
+        await dated(11, "2025-01-01T00:00:00.000Z");
+        await dated(12, "2024-05-01T10:00:00.000Z");
+        await dated(13, "2025-01-01T00:00:00.000Z");
+        await dated(14, "2023-01-01T00:00:00.000Z");
+        const cards = await listed();
+        expect(cards.map((c) => c.id)).toEqual([11, 13, 10, 12, 14]);
+        expect(cards[0].addedAt).toBe("2025-01-01T00:00:00.000Z");
+        expect(cards.every((c) => typeof c.score === "number")).toBe(true);
+      });
+
+      test("only this person's watchlist films, and not the seen or hidden ones", async () => {
+        await setPlace(me, 10, onList);
+        await setPlace(me, 11, { state: "hidden", tap: null, skipped: false });
+        await setPlace(me, 12, loved);
+        await setPlace("other@example.com", 13, onList);
+        expect((await listed()).map((c) => c.id)).toEqual([10]);
+      });
+
+      test("each card has the card's fields and the date and score, nothing from the story", async () => {
+        await setPlace(me, 10, onList);
+        await setPlace(me, 9004, onList);
+        const text = await (await getList(as.owner)).text();
+        for (const card of JSON.parse(text).cards) {
+          expect(Object.keys(card).sort()).toEqual([
+            "addedAt", "genres", "id", "imdbRating", "matches", "posterPath", "premise", "runtime", "score", "title", "year",
+          ]);
+        }
+        expect(text).not.toContain("overview");
+        expect(text).not.toContain("shocking twist");
+        expect(text.toLowerCase()).not.toContain("tmdb");
+      });
+
+      test("a hidden premise stays hidden", async () => {
+        await setPlace(me, 10, onList);
+        await setPlace(me, 11, onList);
+        await getPool().query("insert into hidden_premises values ($1, 10)", [me]);
+        const cards = await listed();
+        expect(cards.find((c) => c.id === 10)!.premise).toBeNull();
+        expect(cards.find((c) => c.id === 11)!.premise).toEqual(expect.any(String));
+      });
+
+      test("scores and matches are what suggest gives for the watchlist films alone, and 0 and none for films it leaves out", async () => {
+        // 9002 is Balkan and 9003 is not out yet: suggest leaves both out.
+        const ids = [3, 10, 11, 12, 20, 9002, 9003];
+        for (const n of ids) await setPlace(me, n, onList);
+        await getPool().query("update films set imdb_rating = 6.1, imdb_votes = 500 where id = 12");
+        const ranked = await loadRanked(me);
+        const liked = ranked.filter((f) => f.tap !== "meh").map((f) => f.id);
+        const pointers: Pointer[] = (await getPool().query("select from_film, to_film from recommendations where from_film = any($1)", [liked])).rows
+          .map((r) => ({ from: r.from_film, to: r.to_film, strength: 1 }));
+        const directorsOf = new Map<number, number[]>();
+        for (const r of (await getPool().query("select film_id, director_id from directed where film_id = any($1)", [liked])).rows) {
+          directorsOf.set(r.film_id, [...(directorsOf.get(r.film_id) ?? []), r.director_id]);
+        }
+        const filmsBy = new Map<number, number[]>();
+        for (const r of (await getPool().query(
+          "select director_id, film_id from directed where director_id in (select director_id from directed where film_id = any($1))", [liked])).rows) {
+          filmsBy.set(r.director_id, [...(filmsBy.get(r.director_id) ?? []), r.film_id]);
+        }
+        pointers.push(...directorPointers(directorsOf, filmsBy));
+        const candidates: Candidate[] = [];
+        for (const f of (await getPool().query("select * from films where id = any($1)", [ids])).rows) {
+          const directors = (await getPool().query("select director_id from directed where film_id = $1", [f.id])).rows.map((r) => r.director_id);
+          candidates.push({
+            id: f.id, originalLanguage: f.original_language, releaseDate: f.release_date, adult: f.adult, runtime: f.runtime, directors,
+            imdbRating: f.imdb_rating, imdbVotes: f.imdb_votes, tmdbRating: f.tmdb_rating, tmdbVotes: f.tmdb_votes,
+          });
+        }
+        const expected = suggest({ ranked, pointers, candidates, exclude: new Set(), minRating: null, today: new Date().toISOString().slice(0, 10) });
+        expect(expected.length).toBeGreaterThan(3);
+        expect(expected.length).toBeLessThan(ids.length);
+
+        const cards = await listed();
+        expect(cards.map((c) => c.id).sort((a, b) => a - b)).toEqual([...ids].sort((a, b) => a - b));
+        for (const card of cards) {
+          const want = expected.find((s) => s.id === card.id);
+          expect(card.score, String(card.id)).toBe(want ? want.score : 0);
+          expect(card.matches, String(card.id)).toEqual(want ? want.matches.map((m) => `Film ${m}`) : []);
+          if (want) expect(card.score).toBeGreaterThan(0);
+        }
+        expect(cards.find((c) => c.id === 9002)!.score).toBe(0);
+        expect(cards.find((c) => c.id === 9003)!.score).toBe(0);
+        expect(expected.some((s) => s.matches.length > 0)).toBe(true);
+      });
+
+      test("films that do not follow any favourite get score 0 and no matches", async () => {
+        await saveBriefs([film(150)]);
+        await setPlace(me, 150, onList);
+        const [card] = await listed();
+        expect(card).toMatchObject({ id: 150, score: 0, matches: [] });
+      });
+    });
+
+    test("with fewer than 5 films loved every score is 0 and no film has matches", async () => {
+      await saveBriefs([2, 3, 4, 5, 6, 7].map((n) => film(n)));
+      for (const n of [2, 3, 4, 5]) await setPlace(me, n, loved);
+      await setPlace(me, 6, onList);
+      await setPlace(me, 7, onList);
+      const cards = await listed();
+      expect(cards).toHaveLength(2);
+      expect(cards.every((c) => c.score === 0 && c.matches.length === 0)).toBe(true);
+    });
   });
 });
