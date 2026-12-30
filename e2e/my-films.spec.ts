@@ -144,6 +144,23 @@ test("a double tap on an answer does nothing to the row that moves under the fin
   expect(opened).toBe(0);
 });
 
+test("a double tap on the answer a film already has only closes the row", async ({ page, context }) => {
+  await ranked(page, ["loved", "loved", "liked", "meh"]);
+  let opened = 0;
+  context.on("page", () => opened++);
+  await rowOf(page, "Film 1").click();
+  const box = (await button(page.getByRole("group", { name: "How was Film 1?" }), "Loved").boundingBox())!;
+  await page.evaluate(async ([x, y]) => {
+    const click = () => (document.elementFromPoint(x, y)!.closest("button, a") as HTMLElement).click();
+    click();
+    await new Promise((done) => setTimeout(done, 50));
+    click();
+  }, [box.x + box.width - 12, box.y + box.height / 2]);
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("group", { name: /How was/ })).toHaveCount(0);
+  expect(opened).toBe(0);
+});
+
 test("tapping the current answer only closes the row, and nothing is saved", async ({ page }) => {
   await ranked(page, ["loved", "liked"]);
   const saves: string[] = [];

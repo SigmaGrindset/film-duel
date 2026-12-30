@@ -45,7 +45,7 @@ export function MyFilms() {
 
   const [quiet] = useState(createQuiet);
   /** Closes the row for an answer. What was below it is then under the finger, so a double tap must not reach that. */
-  const closeFor = (act: () => void) => () => {
+  const closeFor = (act: () => unknown) => () => {
     quiet.start();
     setOpen(null);
     act();
@@ -137,7 +137,7 @@ export function MyFilms() {
                 open={open?.id === id}
                 asking={open?.id === id && open.asking}
                 onToggle={() => toggle(id)}
-                onAnswer={(tap) => closeFor(() => view.answer(id, tap))()}
+                onAnswer={(tap) => closeFor(() => tap !== item.tap && view.answer(id, tap))()}
                 onUnrank={closeFor(() => view.unrank(id))}
                 onAsk={() => setOpen({ id, asking: true, generation: view.generation })}
                 onCancel={() => setOpen({ id, asking: false, generation: view.generation })}

@@ -14,6 +14,7 @@ type Props = {
   /** The question before "I haven't seen it" is showing. */
   asking: boolean;
   onToggle(): void;
+  /** Also called with the answer the film has already. */
   onAnswer(tap: Tap): void;
   onUnrank(): void;
   onAsk(): void;
@@ -41,7 +42,7 @@ export function RankRow({ item, number, open, asking, onToggle, onAnswer, onUnra
       </div>
       {notSaved && <p className="unsaved" role="alert">Not saved. Try again</p>}
       {open && !asking && (
-        <TapPicker label={`How was ${card.title}?`} current={tap} skip={false} onPick={(place) => (place.tap === tap ? onToggle() : onAnswer(place.tap!))}>
+        <TapPicker label={`How was ${card.title}?`} current={tap} skip={false} onPick={(place) => onAnswer(place.tap!)}>
           <button className="quiet" onClick={onUnrank}>
             Don&apos;t rank it
           </button>

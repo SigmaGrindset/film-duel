@@ -158,6 +158,9 @@ test("at the end of the list the next film's buttons are still in the same place
   await press();
   await expect(card(page, "Film 1")).toHaveCount(0);
   await afterNewFilm(page);
+  // The films left are in view, and the tabs can be tapped.
+  await expect(remove(3)).toBeInViewport({ ratio: 1 });
+  await page.getByRole("navigation", { name: "Tabs" }).getByRole("link", { name: "For you" }).click({ trial: true });
   // Pressed once more: there is no film there now.
   await press();
   await page.waitForTimeout(300);

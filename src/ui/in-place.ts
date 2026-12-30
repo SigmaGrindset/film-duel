@@ -17,12 +17,16 @@ function setRoom(list: HTMLElement, side: string, size: number) {
 /** How far into the films the top of the list is, not counting the room. Below 0 when there is room in view above them. */
 const position = (list: HTMLElement) => list.scrollTop - room(list, ABOVE);
 
+/** How tall everything in the list is together, not counting the room. */
+function height(list: HTMLElement) {
+  const [first, last] = [list.firstElementChild, list.lastElementChild];
+  return first && last ? last.getBoundingClientRect().bottom - first.getBoundingClientRect().top : 0;
+}
+
 /** Scrolls to that position, with just enough room to get there. */
 function show(list: HTMLElement, at: number) {
-  const [first, last] = [list.firstElementChild, list.lastElementChild];
-  const height = first && last ? last.getBoundingClientRect().bottom - first.getBoundingClientRect().top : 0;
   setRoom(list, ABOVE, Math.max(0, -at));
-  setRoom(list, BELOW, at > 0 ? Math.max(0, Math.ceil(at + list.clientHeight - height)) : 0);
+  setRoom(list, BELOW, at > 0 ? Math.max(0, Math.ceil(at + list.clientHeight - height(list))) : 0);
   if (Math.abs(list.scrollTop - Math.max(0, at)) >= 0.5) list.scrollTop = Math.max(0, at);
 }
 
@@ -50,7 +54,7 @@ export function closeRoom(list: HTMLElement): () => void {
 /**
  * Runs `act`, which takes the film of the pressed button off the list, and leaves the next film's buttons exactly where the
  * pressed ones were, wherever the list is scrolled and however tall either film is. So the finger or the mouse can stay where
- * it is, film after film. After the last film nothing moves, so the finger is not suddenly on the film before it.
+ * it is, film after film. After the last film the ones before it end above the finger, so it is not suddenly on one of them.
  */
 export function replaceInPlace(list: HTMLElement | null, pressed: HTMLElement, act: () => void, byKeyboard: boolean) {
   const row = pressed.closest(".actions")!;
@@ -64,7 +68,7 @@ export function replaceInPlace(list: HTMLElement | null, pressed: HTMLElement, a
   if (!list) return;
   const nextRow = next?.querySelector(".actions");
   if (nextRow) show(list, position(list) + nextRow.getBoundingClientRect().top - y);
-  else if (list.querySelector("[data-film]")) show(list, before);
+  else if (list.querySelector("[data-film]")) show(list, Math.max(0, Math.min(before, height(list) - (y - list.getBoundingClientRect().top))));
   else toTop(list);
   if (!nextRow) return;
 
