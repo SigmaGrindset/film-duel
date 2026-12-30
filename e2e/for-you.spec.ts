@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { getPool } from "@/server/db";
-import { forgetSuggestions, expect, expectNoSidewaysScroll, firstFilms, freshOwner, liked, loved, lovedFilms, noMinimumRating, owner, test } from "./helpers";
+import { openTab, forgetSuggestions, expect, expectNoSidewaysScroll, firstFilms, freshOwner, liked, loved, lovedFilms, noMinimumRating, owner, test } from "./helpers";
 
 const cards = (page: Page) => page.getByRole("article");
 const card = (page: Page, title: string) => page.getByRole("article", { name: title, exact: true });
@@ -316,9 +316,9 @@ test("leaving the tab and coming back loads again, and does not start a second r
   const release = await holdRefresh(page);
   await page.goto("/for-you");
   await expect(page.getByText("Finding films for you")).toBeVisible();
-  await page.getByRole("link", { name: "Duel", exact: true }).click();
+  await openTab(page, "Duel");
   await expect(page.locator(".sort")).toBeVisible();
-  await page.getByRole("link", { name: "For you", exact: true }).click();
+  await openTab(page, "For you");
   // The refresh is still running when the tab is back: it says so, and no second one starts.
   await expect(page.getByText("Finding films for you")).toBeVisible();
   release();

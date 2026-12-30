@@ -2,7 +2,7 @@ import { loginCookies } from "./login";
 import { getPool } from "@/server/db";
 import { setPlace } from "@/server/library";
 import {
-  afterNewFilm, expect, expectNoScroll, expectNoSidewaysScroll, firstFilms, freshOwner, liked, owner, test, uniqueEmail, unsorted,
+  afterNewFilm, expect, openTab, expectNoScroll, expectNoSidewaysScroll, firstFilms, freshOwner, liked, owner, test, uniqueEmail, unsorted,
 } from "./helpers";
 
 const paths = ["/", "/for-you", "/watchlist", "/my-films", "/settings"];
@@ -223,8 +223,8 @@ test("a film with a poster loads it from TMDB's image server, and the next ones 
 test("the tabs show where you are, and Settings opens from the gear", async ({ page }) => {
   await freshOwner(page);
   const tabs = page.getByRole("navigation");
-  for (const [name, path] of [["Duel", "/"], ["For you", "/for-you"], ["Watchlist", "/watchlist"], ["My films", "/my-films"]]) {
-    await tabs.getByRole("link", { name, exact: true }).click();
+  for (const [name, path] of [["Duel", "/"], ["For you", "/for-you"], ["Watchlist", "/watchlist"], ["My films", "/my-films"]] as const) {
+    await openTab(page, name);
     await expect(page).toHaveURL(path);
     await expect(tabs.locator("[aria-current=page]")).toHaveText(name);
     await expect(tabs.locator("[aria-current=page]")).toHaveCount(1);
@@ -246,17 +246,16 @@ test("coming back to the Duel tab loads again, so a change from another tab show
   await freshOwner(page);
   const [id] = await firstFilms(1);
   await expect(page.getByText("0/210")).toBeVisible();
-  await page.getByRole("navigation").getByRole("link", { name: "My films" }).click();
+  await openTab(page, "My films");
   await expect(page).toHaveURL("/my-films");
   await setPlace(owner(), id, { state: "sorted", tap: "loved", skipped: false });
-  await page.getByRole("navigation").getByRole("link", { name: "Duel" }).click();
+  await openTab(page, "Duel");
   await expect(page.getByText("1/210")).toBeVisible();
   await expect(page.getByText("Loved: 1")).toBeVisible();
 });
 
 test.describe("leaving the Duel tab while a save is running", () => {
   test.use({ allowErrors: true });
-  const tabs = (page: import("@playwright/test").Page) => page.getByRole("navigation");
 
   async function tapAndComeBack(page: import("@playwright/test").Page, finish: "continue" | "abort") {
     await freshOwner(page);
@@ -267,9 +266,9 @@ test.describe("leaving the Duel tab while a save is running", () => {
     });
     await answer(page, "Loved").click();
     await expect(page.getByText("1/210")).toBeVisible();
-    await tabs(page).getByRole("link", { name: "My films" }).click();
+    await openTab(page, "My films");
     await expect(page).toHaveURL("/my-films");
-    await tabs(page).getByRole("link", { name: "Duel" }).click();
+    await openTab(page, "Duel");
     return first;
   }
 
@@ -295,8 +294,7 @@ test.describe("leaving the Duel tab while a save is running", () => {
 
 test("a slow load that started before a tap does not undo it", async ({ page }) => {
   await freshOwner(page);
-  const tabs = page.getByRole("navigation");
-  await tabs.getByRole("link", { name: "My films" }).click();
+  await openTab(page, "My films");
   await expect(page).toHaveURL("/my-films");
   // The answer to this load was read before the tap below and arrives after it.
   await page.route("**/api/sort", async (route) => {
@@ -304,7 +302,7 @@ test("a slow load that started before a tap does not undo it", async ({ page }) 
     await new Promise((resolve) => setTimeout(resolve, 1200));
     await route.fulfill({ response });
   });
-  await tabs.getByRole("link", { name: "Duel" }).click();
+  await openTab(page, "Duel");
   await expect(answer(page, "Loved")).toBeVisible();
   await answer(page, "Loved").click();
   await expect(page.getByText("1/210")).toBeVisible();
@@ -341,9 +339,9 @@ test.describe("when the login has ended", () => {
   test("from another tab, the tap leads there too", async ({ page, context }) => {
     await freshOwner(page);
     await expect(page.getByText("0/210")).toBeVisible();
-    await page.getByRole("navigation").getByRole("link", { name: "My films" }).click();
+    await openTab(page, "My films");
     await expect(page).toHaveURL("/my-films");
-    await page.getByRole("navigation").getByRole("link", { name: "Duel" }).click();
+    await openTab(page, "Duel");
     await expect(answer(page, "Loved")).toBeVisible();
     await context.clearCookies();
     await answer(page, "Loved").click();

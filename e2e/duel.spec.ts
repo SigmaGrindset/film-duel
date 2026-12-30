@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { getPool } from "@/server/db";
 import { setPlace } from "@/server/library";
 import { loginCookies } from "./login";
-import { duelingStarted, expect, expectNoScroll, expectNoSidewaysScroll, firstFilms, freshOwner, halves, liked, owner, savedDuels, test } from "./helpers";
+import { openTab, duelingStarted, expect, expectNoScroll, expectNoSidewaysScroll, firstFilms, freshOwner, halves, liked, owner, savedDuels, test } from "./helpers";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 /** The names of the two films on screen, like "Film 12, 2001" (a film without a year is just its title). */
@@ -172,10 +172,9 @@ test("coming back to the tab keeps the pair on screen and asks for new ones behi
   const first = await onScreen(page);
   const asked: string[] = [];
   page.on("request", (r) => r.url().includes("/api/duels?") && asked.push(new URL(r.url()).searchParams.get("waiting")!));
-  const tabs = page.getByRole("navigation");
-  await tabs.getByRole("link", { name: "My films" }).click();
+  await openTab(page, "My films");
   await expect(page).toHaveURL("/my-films");
-  await tabs.getByRole("link", { name: "Duel" }).click();
+  await openTab(page, "Duel");
   await expect(halves(page)).toHaveCount(2);
   expect(await onScreen(page)).toEqual(first);
   await expect.poll(() => asked.length).toBeGreaterThan(0);
@@ -185,14 +184,13 @@ test("coming back to the tab keeps the pair on screen and asks for new ones behi
 test("a film that was unsorted elsewhere is not in the pairs fetched when the tab is shown again", async ({ page }) => {
   await duelingStarted(page);
   await expect(halves(page)).toHaveCount(2);
-  const tabs = page.getByRole("navigation");
-  await tabs.getByRole("link", { name: "My films" }).click();
+  await openTab(page, "My films");
   await expect(page).toHaveURL("/my-films");
   // On "another tab" everything but the first two films is unsorted.
   const [a, b, ...rest] = await firstFilms(12);
   for (const id of rest) await setPlace(owner(), id, { state: "unsorted", tap: null, skipped: false });
   const fetched = page.waitForResponse((r) => r.url().includes("/api/duels") && r.request().method() === "GET");
-  await tabs.getByRole("link", { name: "Duel" }).click();
+  await openTab(page, "Duel");
   const { pairs } = await (await fetched).json();
   expect(pairs.length).toBeGreaterThan(0);
   expect(new Set(pairs.flat().map((f: { id: number }) => f.id))).toEqual(new Set([a, b]));

@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { getPool } from "@/server/db";
 import { setPlace, type Place } from "@/server/library";
 import { fake, NOTHING } from "../scripts/fake-services";
-import { expect, expectNoSidewaysScroll, freshOwner, liked, lovedFilms, owner, test } from "./helpers";
+import { openTab, expect, expectNoSidewaysScroll, freshOwner, liked, lovedFilms, owner, test } from "./helpers";
 
 const watchlist = { state: "watchlist", tap: null, skipped: false } as const;
 const articles = (page: Page) => page.getByRole("article");
@@ -68,8 +68,8 @@ test("the switch changes the order: best match first, equal scores newest first,
   await expect(button(page, "Best match")).toHaveAttribute("aria-pressed", "true");
   expect(await titles(page)).toEqual(["Made up 2", "Made up 1", "Made up 3", "Made up 4"]);
   // Leaving the tab and coming back keeps the choice.
-  await page.getByRole("link", { name: "For you", exact: true }).click();
-  await page.getByRole("link", { name: "Watchlist", exact: true }).click();
+  await openTab(page, "For you");
+  await openTab(page, "Watchlist");
   await expect(articles(page)).toHaveCount(4);
   expect(await titles(page)).toEqual(["Made up 2", "Made up 1", "Made up 3", "Made up 4"]);
   await button(page, "Newest").click();
@@ -94,8 +94,8 @@ test("Watched opens Meh, Liked, Loved and Skip in the card; Loved makes a row, a
   expect(await titles(page)).toEqual(["Film 3", "Film 1"]);
   await expect.poll(() => row(2)).toMatchObject({ state: "sorted", tap: "loved", skipped: false });
   // The row is gone at the next load, and the film is not on the list.
-  await page.getByRole("link", { name: "For you", exact: true }).click();
-  await page.getByRole("link", { name: "Watchlist", exact: true }).click();
+  await openTab(page, "For you");
+  await openTab(page, "Watchlist");
   await expect(articles(page)).toHaveCount(2);
   await expect(page.getByText("You loved Film 2")).toHaveCount(0);
 });
@@ -134,7 +134,7 @@ test("a film added in For you is on the watchlist when that tab is tapped right 
   });
   const first = (await articles(page).first().getByRole("heading", { level: 2 }).textContent())!;
   await button(articles(page).first(), "+ Watchlist").click();
-  await page.getByRole("link", { name: "Watchlist", exact: true }).click();
+  await openTab(page, "Watchlist");
   await expect(card(page, first)).toBeVisible();
 });
 
@@ -142,10 +142,10 @@ test("leaving the tab and coming back shows loading and then the fresh list", as
   await onWatchlist(page, [1], { 2: { state: "none", tap: null, skipped: false } });
   await page.goto("/watchlist");
   await expect(card(page, "Film 1")).toBeVisible();
-  await page.getByRole("link", { name: "For you", exact: true }).click();
+  await openTab(page, "For you");
   await expect(page).toHaveURL(/for-you/);
   await setPlace(owner(), 2, watchlist);
-  await page.getByRole("link", { name: "Watchlist", exact: true }).click();
+  await openTab(page, "Watchlist");
   await expect(card(page, "Film 2")).toBeVisible();
   await expect(articles(page)).toHaveCount(2);
 });
@@ -180,6 +180,7 @@ test.describe("Add a film", () => {
     await expect(articles(page)).toHaveCount(0);
     await page.getByRole("link", { name: "Back to Watchlist" }).click();
     await expect(page).toHaveURL(/\/watchlist$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Watchlist" })).toBeVisible();
   });
 
   test("a result shows poster, title and year, and what it is for the owner", async ({ page }) => {
