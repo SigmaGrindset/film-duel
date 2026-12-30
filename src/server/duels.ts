@@ -46,7 +46,11 @@ export async function saveDuel(email: string, answer: Answer): Promise<boolean> 
   return rowCount === 1 || (await exists(answer.id));
 }
 
-/** Removes this person's own duel. Another person's duel, or one already gone, is left alone. */
+/**
+ * Removes this person's own duel. Another person's duel, or one already gone, is left alone. A duel that is not saved yet
+ * can't be removed, so the phone sends an undo only after its answer was confirmed, one at a time. An undo that arrived
+ * first would do nothing, and the answer would stay.
+ */
 export async function deleteDuel(email: string, id: string): Promise<void> {
   await getPool().query("delete from duels where id = $1 and owner_email = $2", [id, email]);
 }

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test as base, type Page } from "@playwright/test";
 import { getPool } from "@/server/db";
 import { saveDetails } from "@/server/films";
-import { setPlace, type Place } from "@/server/library";
+import { setDueling, setPlace, type Place } from "@/server/library";
 import { filmDetails } from "@/server/tmdb";
 import { readWatched } from "../scripts/watched-films";
 import { loginCookies } from "./login";
@@ -68,6 +68,24 @@ export async function firstFilms(count: number): Promise<number[]> {
     [readWatched().map((w) => w.imdbId), count],
   );
   return rows.map((r) => r.id);
+}
+
+/** The owner has 12 sorted films and has started dueling, and the duel screen is open. Routes set up before this call apply to its first requests. */
+export async function duelingStarted(page: Page, count = 12) {
+  const ids = await firstFilms(count);
+  await freshOwner(page, Object.fromEntries(ids.map((id) => [id, liked])));
+  await setDueling(owner(), true);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Duel" })).toBeVisible();
+}
+
+/** The two films on the duel screen. */
+export const halves = (page: Page) => page.locator("button.half");
+
+/** How many duels the owner has saved. */
+export async function savedDuels(): Promise<{ winner: string; film_a: number; film_b: number; id: string }[]> {
+  const { rows } = await getPool().query("select id, film_a, film_b, winner from duels where owner_email = $1 order by seq", [owner()]);
+  return rows;
 }
 
 /** A film sorted as "liked", for tests that need some sorted films. */
