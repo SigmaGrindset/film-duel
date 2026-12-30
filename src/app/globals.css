@@ -40,8 +40,12 @@ button:disabled{cursor:default}
 .app{position:relative;isolation:isolate;overflow:hidden;height:100dvh;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
 .top{display:flex;align-items:center;justify-content:space-between;gap:var(--gap);min-height:var(--tap);padding:0 max(var(--edge),env(safe-area-inset-right)) 0 max(var(--edge),env(safe-area-inset-left))}
 .top-left{display:flex;align-items:center;gap:12px;min-height:var(--tap)}
+.top-right{display:flex;align-items:center}
+.add-top{display:inline-flex;align-items:center;min-height:var(--tap);padding:0 4px;text-decoration:none}
+.add-top span{display:inline-flex;align-items:center;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius);color:var(--soft);font-size:16px;font-weight:600;white-space:nowrap}
 .top h1{font:800 32px/1 var(--title);letter-spacing:.02em}
 .gear{display:grid;place-items:center;width:var(--tap);height:var(--tap);margin-right:-10px;color:var(--soft)}
+.gear[aria-current=page]{color:var(--liked)}
 .main{flex:1;min-height:0;display:flex;flex-direction:column}
 .tabs{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:var(--bg);padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .tabs a{display:grid;place-items:center;min-height:var(--tabs);color:var(--soft);font-weight:600;text-decoration:none;border-top:3px solid transparent;margin-top:-1px}
@@ -180,7 +184,65 @@ button:disabled{cursor:default}
 .result-buttons .quiet{padding:0 14px}
 .result-buttons .quiet[aria-expanded=true]{border-color:var(--soft);background:var(--panel);color:var(--ink)}
 
+/* My films: a list to scan. The browser's own scroll anchoring would follow a film that moves, so it is off here: the page stays where it is. */
+.mine{overflow-anchor:none}
+.parts{flex:1}
+.parts button{flex:1;padding:0 6px}
+.rank{border-bottom:1px solid var(--line)}
+.rank-row{display:grid;grid-template-columns:2.1em 40px 1fr auto;align-items:center;gap:10px;width:100%;min-height:68px;padding:4px 0;text-align:left}
+.rank-row.plain{grid-template-columns:40px 1fr}
+.rank-row[aria-expanded=true] .rank-title{color:var(--liked)}
+.num{color:var(--soft);font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
+.rank .poster{width:40px;height:60px;aspect-ratio:auto;box-shadow:none;border-radius:2px}
+.rank .poster.blank{padding:0}
+.rank .poster.blank span{display:none}
+.rank-info{display:flex;flex-direction:column;gap:2px}
+.rank-title{font-weight:700;line-height:1.15;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.rank-sub{color:var(--soft);font-size:14px;font-variant-numeric:tabular-nums}
+.rank-sub:empty{display:none}
+.mark{min-width:62px;padding:3px 8px;border-radius:999px;text-align:center;font-size:14px;font-weight:700}
+.pick.no-skip{grid-template-columns:repeat(3,1fr);margin:4px 0 10px}
+/* All three answers in full colour. The current one has the light outline (and aria-pressed), so it reads without colour too. */
+.pick .answer[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--ink)}
+.pick-more{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pick-more .quiet{min-height:var(--tap);font-size:16px;padding:0 6px}
+.pick-more .quiet:only-child{grid-column:1/-1}
+.ask{margin:0 0 10px;padding:12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);scroll-margin-bottom:12px}
+.ask-buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.ask-buttons .quiet{padding:0 6px;font-size:16px}
+.ask .danger{border-color:var(--loved);color:var(--alert-ink)}
+.taste{margin:0;padding:0 0 24px;list-style:none}
+.taste li{padding:16px 0;border-bottom:1px solid var(--line);font-size:19px;line-height:1.4}
+.unsorted-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.lead-line{font-weight:700}
+.unsorted-top .primary{min-height:var(--tap);padding:0 18px;font-size:17px}
+.unsorted-top .unsaved{flex:1 0 100%;margin-top:0}
+
 @media (prefers-reduced-motion: no-preference){
   .answer,.quiet,.primary{transition:transform .08s}
   .answer:active,.quiet:active,.primary:active{transform:scale(.97)}
 }
+
+/* Settings: one scrolling page of parts, each under a small heading or one full-width button */
+.settings{padding-bottom:32px}
+.settings .notice{margin:0;padding:28px 0}
+.part{padding:18px 0 0}
+.small-head{margin:0 0 10px;color:var(--soft);font-size:14px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.choices{display:grid;grid-template-columns:repeat(6,1fr)}
+.choices button{padding:0}
+.hint{margin-top:10px;color:var(--soft)}
+.fold{display:flex;align-items:center;gap:10px;width:100%;min-height:var(--tap);border-bottom:1px solid var(--line);font-weight:700;text-align:left}
+.fold span:first-child{flex:1}
+.fold-count{color:var(--soft);font-variant-numeric:tabular-nums}
+.fold svg{flex:none;color:var(--soft)}
+.fold[aria-expanded=true] svg{transform:rotate(180deg)}
+.fold-empty{display:flex;align-items:center;min-height:var(--tap);color:var(--soft)}
+.restorable{content-visibility:auto;contain-intrinsic-size:auto 68px}
+.restore-row{display:grid;grid-template-columns:40px 1fr auto;align-items:center;gap:10px;min-height:68px;padding:4px 0}
+.restore-row .rank-sub{display:flex;align-items:center;gap:8px}
+.restore-row .mark{min-width:0;padding:1px 8px}
+.wide{width:100%}
+.credits{display:flex;flex-direction:column;gap:12px;padding-top:28px}
+.credits img{display:block;width:120px;height:auto;margin:4px 0}
+.credits p{color:var(--soft);font-size:14px}
+.credits a{text-decoration:underline;text-underline-offset:2px}

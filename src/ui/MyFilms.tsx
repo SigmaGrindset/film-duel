@@ -1,0 +1,173 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import type { Part } from "@/client/my-films-store";
+import { useMyFilms } from "@/client/use-my-films";
+import { AddingRow } from "./AddingRow";
+import { Frame } from "./Frame";
+import { RankRow } from "./RankRow";
+import { Taste } from "./Taste";
+import { UnsortedRow } from "./UnsortedRow";
+
+const parts: { part: Part; name: string }[] = [
+  { part: "ranking", name: "Ranking" },
+  { part: "taste", name: "Taste" },
+  { part: "unsorted", name: "Unsorted" },
+];
+
+/** The My films tab: every sorted film in order, what the owner's taste says, and the films not sorted yet. */
+export function MyFilms() {
+  const view = useMyFilms();
+  const router = useRouter();
+  const { loading, loaded, part } = view;
+  const [list, setList] = useState<HTMLElement | null>(null);
+  /** The one row that is open, and whether its question is showing. It belongs to the list it was opened in: a new list has none open. */
+  const [opened, setOpen] = useState<{ id: number; asking: boolean; generation: number } | null>(null);
+  const open = opened?.generation === view.generation ? opened : null;
+
+  // While a row is open the lists stay where they are: reads that land wait until it closes.
+  const { holdRows } = view;
+  const isOpen = open !== null;
+  useEffect(() => {
+    holdRows(isOpen);
+  }, [holdRows, isOpen]);
+
+  // A new list starts at the top. The page's own lists are read again without it.
+  useEffect(() => {
+    list?.scrollTo(0, 0);
+  }, [list, view.generation]);
+
+  const toggle = (id: number) => setOpen(open?.id === id ? null : { id, asking: false, generation: view.generation });
+  const choosePart = (next: Part) => {
+    setOpen(null);
+    view.setPart(next);
+  };
+
+  async function continueSorting() {
+    if ((await view.continueSorting()) === "saved") router.push("/");
+  }
+
+  // The link is 48px high to tap, and its box 36px, so it sits in the row with room around it.
+  const add = (
+    <Link className="add-top" href="/my-films/add">
+      <span>Add a film</span>
+    </Link>
+  );
+  const say = (text: string, role?: "status" | "alert") => <p className="notice" role={role}>{text}</p>;
+  const adding = view.rows.map((row) => <AddingRow key={row.id} row={row} onRetry={() => view.retryAdd(row.id)} />);
+  // Their numbers count only films still ranked.
+  let number = 0;
+  const left = view.unsorted.filter((i) => !i.gone);
+
+  let page;
+  if (loading) page = say("Loading your films", "status");
+  else if (!loaded) {
+    page = (
+      <div className="notice">
+        <p role="alert">Couldn&apos;t load your films. {view.loadFailed === "offline" ? "Check your connection." : "Something went wrong on our side."}</p>
+        <button className="primary" onClick={view.retry}>
+          Try again
+        </button>
+      </div>
+    );
+  } else {
+    const body =
+      part === "taste" ? (
+        <Taste lines={view.taste} />
+      ) : part === "unsorted" ? (
+        <>
+          <div className="unsorted-top">
+            <p className="lead-line">{left.length === 0 ? "Every film is sorted" : `${left.length} ${left.length === 1 ? "film" : "films"} left`}</p>
+            {left.some((i) => !i.skipped) && (
+              <button className="primary" disabled={view.continuing} onClick={continueSorting}>
+                Continue sorting
+              </button>
+            )}
+            {view.continueFailed && <p className="unsaved" role="alert">Not saved. Try again</p>}
+          </div>
+          <ul className="films">
+            {view.unsorted.map((item) => (
+              <UnsortedRow
+                key={item.card.id}
+                item={item}
+                open={open?.id === item.card.id}
+                onToggle={() => toggle(item.card.id)}
+                onAnswer={(tap) => {
+                  setOpen(null);
+                  view.sortUnsorted(item.card.id, tap);
+                }}
+                onRemove={() => {
+                  setOpen(null);
+                  view.removeUnsorted(item.card.id);
+                }}
+                onUndo={() => view.undoUnsorted(item.card.id)}
+              />
+            ))}
+          </ul>
+        </>
+      ) : view.ranking.length === 0 ? (
+        <div className="notice">
+          <p className="lead">No films sorted yet</p>
+          <Link className="text" href="/">
+            Sort films in Duel
+          </Link>
+        </div>
+      ) : (
+        <ul className="films">
+          {view.ranking.map((item) => {
+            const id = item.card.id;
+            if (!item.gone) number++;
+            return (
+              <RankRow
+                key={id}
+                item={item}
+                number={number}
+                open={open?.id === id}
+                asking={open?.id === id && open.asking}
+                onToggle={() => toggle(id)}
+                onAnswer={(tap) => {
+                  setOpen(null);
+                  view.answer(id, tap);
+                }}
+                onUnrank={() => {
+                  setOpen(null);
+                  view.unrank(id);
+                }}
+                onAsk={() => setOpen({ id, asking: true, generation: view.generation })}
+                onCancel={() => setOpen({ id, asking: false, generation: view.generation })}
+                onRemove={() => {
+                  setOpen(null);
+                  view.remove(id);
+                }}
+                onUndo={() => view.restore(id)}
+              />
+            );
+          })}
+        </ul>
+      );
+    page = (
+      <>
+        {adding.length > 0 && <ul className="films">{adding}</ul>}
+        {body}
+      </>
+    );
+  }
+
+  return (
+    <Frame current="my-films" left={<h1>My films</h1>} right={add}>
+      <div className="bar">
+        <div className="switch parts" role="group" aria-label="Show">
+          {parts.map(({ part: p, name }) => (
+            <button key={p} aria-pressed={part === p} onClick={() => choosePart(p)}>
+              {name}
+            </button>
+          ))}
+        </div>
+        {view.offline && <span className="offline" role="status">Offline</span>}
+      </div>
+      {loading ? page : <div ref={setList} className="feed mine">{page}</div>}
+    </Frame>
+  );
+}
