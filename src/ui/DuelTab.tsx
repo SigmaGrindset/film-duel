@@ -1,12 +1,17 @@
 "use client";
 
+import { useEffect } from "react";
+import { duelStore } from "@/client/duel-store";
 import { useSort } from "@/client/use-sort";
+import { Duel } from "./Duel";
 import { Frame } from "./Frame";
 import { QuickSort } from "./QuickSort";
 
 /** The Duel tab: the quick sort until the owner starts dueling or every film is sorted. */
 export function DuelTab() {
   const { sort, loadFailed, retry, notSaved, choose, undo, startDueling, starting } = useSort();
+  // Answers kept through a login or a restart are sent as soon as the tab shows, whichever screen it shows.
+  useEffect(() => void duelStore.flush(), []);
 
   if (!sort) {
     return (
@@ -28,7 +33,7 @@ export function DuelTab() {
   }
 
   if (sort.dueling || (sort.queue.length === 0 && sort.sorted >= 10)) {
-    return <Frame current="duel" left={<h1>Duel</h1>} />;
+    return <Duel />;
   }
 
   const progress = (
