@@ -15,8 +15,10 @@ function Half({ film, side, onChoose }: { film: FilmTile; side: "left" | "right"
   return (
     <button className={`half ${side}`} aria-label={film.year ? `${film.title}, ${film.year}` : film.title} onClick={onChoose}>
       <Poster film={film} />
-      <span className="name">{film.title}</span>
-      <span className="year">{film.year}</span>
+      <span className="label">
+        <span className="name">{film.title}</span>
+        <span className="year">{film.year}</span>
+      </span>
     </button>
   );
 }
@@ -69,18 +71,20 @@ export function Duel() {
   return (
     <Frame current="duel" left={top}>
       <div className="duel">
-        {/* Each half is lit by its own poster, the same address as the poster, so the glow costs no download. */}
-        {left.posterPath && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img key={`l${left.id}`} className="glow glow-left" src={posterUrl(left.posterPath)} alt="" aria-hidden="true" />
-        )}
-        {right.posterPath && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img key={`r${right.id}`} className="glow glow-right" src={posterUrl(right.posterPath)} alt="" aria-hidden="true" />
-        )}
-        <div className="pair" key={`${left.id}-${right.id}`}>
-          <Half film={left} side="left" onChoose={() => choose("a")} />
-          <Half film={right} side="right" onChoose={() => choose("b")} />
+        <div className="arena">
+          {/* Each half is lit by its own poster, the same address as the poster, so the glow costs no download. */}
+          {left.posterPath && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={`l${left.id}`} className="glow glow-left" src={posterUrl(left.posterPath)} alt="" aria-hidden="true" />
+          )}
+          {right.posterPath && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={`r${right.id}`} className="glow glow-right" src={posterUrl(right.posterPath)} alt="" aria-hidden="true" />
+          )}
+          <div className="pair" key={`${left.id}-${right.id}`}>
+            <Half film={left} side="left" onChoose={() => choose("a")} />
+            <Half film={right} side="right" onChoose={() => choose("b")} />
+          </div>
         </div>
         <div className="more duel-more">
           <button className="quiet decide" onClick={() => choose("draw")}>

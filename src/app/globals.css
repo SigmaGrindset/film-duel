@@ -89,18 +89,27 @@ button:disabled{cursor:default}
 
 /* The duel: two posters side by side, each half one button, each lit by its own poster */
 .offline{padding:3px 10px;border:1px solid var(--loved);border-radius:999px;background:var(--alert-bg);color:var(--alert-ink);font-size:14px;font-weight:600}
-.duel{flex:1;min-height:0;display:flex;flex-direction:column;gap:var(--gap);padding:0 max(8px,env(safe-area-inset-right)) var(--gap) max(8px,env(safe-area-inset-left))}
-.glow-left,.glow-right{top:34%;transform:scale(9)}
-.glow-left{left:25%;mask-image:linear-gradient(to right,#000 40%,transparent 100%)}
-.glow-right{left:75%;mask-image:linear-gradient(to left,#000 40%,transparent 100%)}
-.pair{flex:1;min-height:0;container-type:size;display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start}
+.duel{--name:22px;--decide:var(--tap);flex:1;min-height:0;display:flex;flex-direction:column;gap:var(--gap);padding:0 max(8px,env(safe-area-inset-right)) var(--gap) max(8px,env(safe-area-inset-left))}
+/* On a tall screen there is room for bigger titles and the same big buttons as the quick sort. */
+@media (min-height: 700px){.duel{--name:26px;--decide:var(--big)}}
+/* The glow sits behind the posters, wherever they are. The mask fades it out to nothing at its own edge, on every side. */
+.arena{position:relative;flex:1;min-height:0;display:flex}
+.glow-left,.glow-right{top:calc(50% - var(--name) * .525 - 18px);transform:scale(8);filter:blur(5px) brightness(.6) saturate(1.3);mask-image:radial-gradient(closest-side,#000 25%,transparent 100%)}
+.glow-left{left:25%}
+.glow-right{left:75%}
+/* The top padding is two title lines and the gap above the buttons: with one-line titles that makes the space above the posters and below the year equal. */
+.pair{flex:1;min-height:0;container-type:size;display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:center;padding-top:calc(var(--name) * 2.1 + var(--gap))}
 .half{display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center}
-/* As wide as the half, unless the screen is short: then as tall as is left after the title. */
-.half .poster{width:min(100%,calc((100cqh - 100px) * 2 / 3));height:auto;aspect-ratio:2/3;box-shadow:0 10px 28px rgba(0,0,0,.6)}
+/* As wide as the half, unless the screen is short: then as tall as is left after the room kept for a three-line title and the year. */
+.half .poster{width:min(100%,calc((100cqh - var(--name) * 3.15 - 37px) * 2 / 3));height:auto;aspect-ratio:2/3;box-shadow:0 10px 28px rgba(0,0,0,.6)}
 .half .poster.blank{padding:8px;font-size:22px}
-.name{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font:800 22px/1.05 var(--title);letter-spacing:.01em;overflow-wrap:anywhere}
-.year{color:var(--soft);font-variant-numeric:tabular-nums;min-height:1.35em}
+/* Room for three title lines under the poster, so the posters stay put from one pair to the next; the year follows the title. */
+.label{display:flex;flex-direction:column;align-items:center;width:100%;min-height:calc(var(--name) * 3.15 + 1.35em + 7px)}
+/* The side padding leaves the whole "…" room. */
+.name{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;padding:0 8px;font:800 var(--name)/1.05 var(--title);letter-spacing:.01em;overflow-wrap:anywhere}
+.year{margin-top:7px;color:var(--soft);font-variant-numeric:tabular-nums;min-height:1.35em}
 .duel-more{margin-top:auto}
+.duel-more .quiet{min-height:var(--decide)}
 .duel-more .decide{flex:1}
 @media (prefers-reduced-motion: no-preference){
   @keyframes from-left{from{opacity:0;transform:translateX(-28px)}}

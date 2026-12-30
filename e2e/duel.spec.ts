@@ -227,7 +227,7 @@ test.describe("fits the screen", () => {
         const tabsTop = (await page.getByRole("navigation").boundingBox())!.y;
         for (const name of ["Can't decide", "Undo"]) {
           const box = (await button(page, name).boundingBox())!;
-          expect(box.height, name).toBeGreaterThanOrEqual(48);
+          expect(box.height, name).toBeGreaterThanOrEqual(height === 740 ? 56 : 48);
           expect(box.y + box.height, name).toBeLessThanOrEqual(tabsTop);
         }
         for (const half of await halves(page).all()) {
@@ -244,4 +244,35 @@ test.describe("fits the screen", () => {
       }
     });
   }
+
+  /** The posters, the first year and the space around them, with every film's title set by `title`. */
+  async function measured(page: Page, title: string) {
+    await page.route("**/api/duels", async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const response = await route.fetch();
+      const { pairs } = await response.json();
+      pairs.forEach((pair: { title: string }[]) => pair.forEach((film) => (film.title = title)));
+      await route.fulfill({ response, json: { pairs } });
+    });
+    await duelingStarted(page);
+    await expect(halves(page)).toHaveCount(2);
+    const poster = (await halves(page).first().locator(".poster").boundingBox())!;
+    const year = (await halves(page).first().locator(".year").boundingBox())!;
+    const top = (await page.locator(".top").boundingBox())!;
+    const decide = (await button(page, "Can't decide").boundingBox())!;
+    return { poster, above: poster.y - (top.y + top.height), below: decide.y - (year.y + year.height) };
+  }
+
+  test("the pair sits in the middle of the free space, and in the same place whatever the title lengths", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    const short = await measured(page, "Heat");
+    // Equal to within a few pixels: the gap above the posters and the gap below the year.
+    expect(Math.abs(short.above - short.below)).toBeLessThanOrEqual(6);
+    expect(short.above).toBeGreaterThan(40);
+    await page.unrouteAll();
+    const long = await measured(page, "The Extraordinarily Long and Winding Title of a Film That Goes On and On Forever, Part Two");
+    expect(long.poster.y).toBeCloseTo(short.poster.y, 0);
+    expect(long.poster.height).toBeCloseTo(short.poster.height, 0);
+    expect(long.poster.width).toBeCloseTo(short.poster.width, 0);
+  });
 });
