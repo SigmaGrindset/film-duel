@@ -50,7 +50,7 @@ export function createWatchlistStore(queue: SaveQueue, adds: AddStore) {
   let settles = 0;
   /** What the list was last asked at (`settles` then). */
   let requested = 0;
-  /** Films added as seen that no list on screen knows of: a list may still hold their cards. Gone with the next list that loads. */
+  /** Films added as seen that no list on screen knows of: a list may still hold their cards. Gone once a load has used them, whether it worked or failed. */
   const unseen = new Map<number, { place: Place; at: number }>();
 
   function set(patch: Partial<View>) {
@@ -71,9 +71,11 @@ export function createWatchlistStore(queue: SaveQueue, adds: AddStore) {
     } catch (error) {
       if (!shown || mine !== loads || leaving(error)) return;
       // Keep the older list when there is one, and what was added as seen since is not on it.
+      // A note is used once: the slim row lives in the items now, and Undo must not be undone by the next failed load.
       if (view.loaded) {
         set({ loading: false, offline: true });
         for (const [id, { place }] of unseen) seenByAdd(id, place);
+        unseen.clear();
       }
       else set({ loading: false, loadFailed: error instanceof Offline ? "offline" : "error" });
       return;

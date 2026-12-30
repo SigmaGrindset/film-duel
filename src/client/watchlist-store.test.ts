@@ -428,6 +428,33 @@ describe("a film added as seen that is on the watchlist screen", () => {
     expect(puts()[0]).toMatchObject({ path: "/api/library/1", body: { ...watchlist, undo: true } });
   });
 
+  test("a note is used once: after Undo is saved, a second failed load keeps the card", async () => {
+    const { store } = await addedWhileAway();
+    getFails = "offline";
+    store.show();
+    await vi.waitFor(() => expect(store.getView().offline).toBe(true));
+    expect(item(store, 1).gone).toBe("You loved Film 1");
+    store.undo(1);
+    await vi.waitFor(() => expect(puts()).toHaveLength(1));
+    puts()[0].ok({});
+    await flush();
+    store.hide();
+    store.show();
+    await vi.waitFor(() => expect(store.getView()).toMatchObject({ loading: false, offline: true }));
+    expect(item(store, 1).gone).toBeNull();
+  });
+
+  test("a note is used once: without Undo the slim row is still there after a second failed load", async () => {
+    const { store } = await addedWhileAway();
+    getFails = "offline";
+    store.show();
+    await vi.waitFor(() => expect(store.getView().offline).toBe(true));
+    store.hide();
+    store.show();
+    await vi.waitFor(() => expect(store.getView()).toMatchObject({ loading: false, offline: true }));
+    expect(item(store, 1).gone).toBe("You loved Film 1");
+  });
+
   test("a load that works follows the list: an add done before it was asked for does not turn its card into a slim row", async () => {
     const { store } = await addedWhileAway();
     // Put back on the watchlist in another way, so the list holds the card.
