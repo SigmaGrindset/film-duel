@@ -1,8 +1,9 @@
-import { DEFAULT_MIN_RATING, directorPointers, shortlist, suggest, type Candidate, type Pointer } from "@/taste/suggest";
+import { directorPointers, shortlist, suggest, type Candidate, type Pointer } from "@/taste/suggest";
 import { premise } from "@/taste/premise";
 import type { Card, Ranked } from "@/taste/types";
 import { getPool } from "./db";
 import { loadRanked } from "./library";
+import { loadMinRating } from "./settings";
 
 export const MIN_LOVED = 5;
 const SHORTLIST = 200;
@@ -139,8 +140,7 @@ export async function loadSuggestions(email: string): Promise<{ cards: Card[]; l
   const { ranked, loved, step, input } = await read(email);
   if (!input) return { cards: [], loved, complete: true };
 
-  const [setting] = await rowsOf("select min_rating from settings where owner_email = $1", [email]);
-  const minRating: number | null = setting ? setting.min_rating : DEFAULT_MIN_RATING; // no row: the usual 7.0, null: off
+  const minRating = await loadMinRating(email);
   const today = new Date().toISOString().slice(0, 10);
   const top = suggest({ ranked, ...input, minRating, today }).slice(0, MAX_CARDS);
 

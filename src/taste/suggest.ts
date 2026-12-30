@@ -1,6 +1,8 @@
 import type { Ranked } from "./types";
 
 export const DEFAULT_MIN_RATING = 7;
+/** What the minimum rating can be set to: off (null) or one of these. The screen and the server share the list. */
+export const MIN_RATING_CHOICES: readonly (number | null)[] = [null, 6, 6.5, 7, 7.5, 8];
 export type Pointer = { from: number; to: number; strength: number }; // 1 for TMDB's recommendations, up to 2 for a shared director
 export type Candidate = {
   id: number;

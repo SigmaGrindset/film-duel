@@ -2,9 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vit
 import { getAuth } from "@/server/auth";
 import { getPool } from "@/server/db";
 import { fake } from "../../../scripts/fake-services";
-import { saveBriefs } from "@/server/films";
+import { saveBriefs, saveDetails } from "@/server/films";
 import { fillIn } from "@/server/refresh";
-import { directorPointers, suggest, type Candidate, type Pointer } from "@/taste/suggest";
+import { MIN_RATING_CHOICES, directorPointers, suggest, type Candidate, type Pointer } from "@/taste/suggest";
 import { loadRanked, place, setPlace, type Place } from "@/server/library";
 import { visitor } from "@/server/owner";
 import { emptyTables, film } from "@/server/test-helpers";
@@ -12,11 +12,13 @@ import { loginCookies } from "../../../e2e/login";
 import * as duels from "./duels/route";
 import * as duel from "./duels/[id]/route";
 import * as library from "./library/[filmId]/route";
+import * as myFilms from "./my-films/route";
 import * as premises from "./premises/[filmId]/route";
 import * as sort from "./sort/route";
 import * as suggestions from "./suggestions/route";
 import * as refresh from "./suggestions/refresh/route";
 import * as search from "./search/route";
+import * as settings from "./settings/route";
 import * as watchlist from "./watchlist/route";
 
 const me = process.env.OWNER_EMAIL!;
@@ -823,6 +825,257 @@ describe("the watchlist and adding films", () => {
       const cards = await listed();
       expect(cards).toHaveLength(2);
       expect(cards.every((c) => c.score === 0 && c.matches.length === 0)).toBe(true);
+    });
+  });
+});
+
+describe("my films and settings", () => {
+  const base = "http://localhost:3100/api";
+  const getMine = (cookie: string) => myFilms.GET(new Request(`${base}/my-films`, { headers: { cookie } }));
+  const getSettings = (cookie: string) => settings.GET(new Request(`${base}/settings`, { headers: { cookie } }));
+  const putSettings = (cookie: string, body: unknown) =>
+    settings.PUT(new Request(`${base}/settings`, { method: "PUT", headers: { cookie }, body: typeof body === "string" ? body : JSON.stringify(body) }));
+  const meh = { state: "sorted", tap: "meh", skipped: false } as const;
+  const unsorted = { state: "unsorted", tap: null, skipped: false } as const;
+  const skipped = { state: "unsorted", tap: null, skipped: true } as const;
+  const hiddenFilm = { state: "hidden", tap: null, skipped: false } as const;
+  const mine = async (cookie = as.owner) => (await getMine(cookie)).json();
+  const idsOf = (list: { id: number }[]) => list.map((f) => f.id);
+  const minRating = async () => (await getSettings(as.owner).then((r) => r.json())).minRating;
+
+  describe("who gets in", () => {
+    test.each([
+      ["nobody", 401],
+      ["unverified", 401],
+      ["stranger", 403],
+    ])("%s gets %i on all three and changes nothing", async (who, status) => {
+      expect((await getMine(as[who])).status).toBe(status);
+      expect((await getSettings(as[who])).status).toBe(status);
+      expect((await putSettings(as[who], { minRating: 8 })).status).toBe(status);
+      expect((await getPool().query("select 1 from settings")).rowCount).toBe(0);
+    });
+  });
+
+  describe("GET /api/my-films", () => {
+    test("is empty for a new person, and is not cached", async () => {
+      const reply = await getMine(as.owner);
+      expect(reply.status).toBe(200);
+      expect(reply.headers.get("cache-control")).toContain("no-store");
+      expect(await reply.json()).toEqual({ ranking: [], unsorted: [], taste: [] });
+    });
+
+    test("the ranking is in the order of loadRanked, each film with exactly its fields", async () => {
+      await saveBriefs([film(2), film(3), film(4)]);
+      await setPlace(me, 1, meh);
+      await setPlace(me, 2, loved);
+      await setPlace(me, 3, { state: "sorted", tap: "liked", skipped: false });
+      await getPool().query("update films set imdb_rating = 8.1 where id = 2");
+      const { ranking } = await mine();
+      expect(idsOf(ranking)).toEqual((await loadRanked(me)).map((f) => f.id));
+      expect(idsOf(ranking)).toEqual([2, 3, 1]);
+      expect(ranking[0]).toEqual({ id: 2, title: "Film 2", year: 2000, posterPath: "/poster2.jpg", tap: "loved", imdbRating: 8.1 });
+      expect(ranking[1].imdbRating).toBeNull();
+      for (const f of ranking) expect(Object.keys(f).sort()).toEqual(["id", "imdbRating", "posterPath", "tap", "title", "year"]);
+    });
+
+    test("duels change the order", async () => {
+      await saveBriefs([film(2)]);
+      await setPlace(me, 1, loved);
+      await setPlace(me, 2, loved);
+      await getPool().query("insert into duels (id, owner_email, film_a, film_b, winner) values ($1, $2, 1, 2, 'b')", ["11111111-1111-4111-8111-111111111111", me]);
+      expect(idsOf((await mine()).ranking)).toEqual([2, 1]);
+    });
+
+    test("unsorted films: skipped first, then by votes (none last), then id, with exactly their fields", async () => {
+      await saveBriefs([film(2), film(3), film(4), film(5), film(6)]);
+      await setPlace(me, 1, unsorted);
+      await setPlace(me, 2, skipped);
+      await setPlace(me, 3, unsorted);
+      await setPlace(me, 4, skipped);
+      await setPlace(me, 5, unsorted);
+      await setPlace(me, 6, meh);
+      const votes = (id: number, n: number | null) => getPool().query("update films set imdb_votes = $2 where id = $1", [id, n]);
+      await votes(1, null);
+      await votes(2, 10);
+      await votes(3, 500);
+      await votes(4, 900);
+      await votes(5, 500);
+      const { unsorted: list } = await mine();
+      expect(idsOf(list)).toEqual([4, 2, 3, 5, 1]);
+      expect(list[0]).toEqual({ id: 4, title: "Film 4", year: 2000, posterPath: "/poster4.jpg", skipped: true });
+      expect(list[2].skipped).toBe(false);
+      for (const f of list) expect(Object.keys(f).sort()).toEqual(["id", "posterPath", "skipped", "title", "year"]);
+    });
+
+    test("taste is the profile over the ranking", async () => {
+      const other = { directors: [{ id: 502, name: "Other Director" }] };
+      // Directors are stored with a film's details, not with its brief.
+      for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) await saveDetails(film(n, n > 3 ? other : {}));
+      for (const id of [1, 2, 3]) await setPlace(me, id, loved);
+      for (const id of [4, 5, 6, 7, 8, 9, 10]) await setPlace(me, id, meh);
+      const { taste } = await mine();
+      expect(taste).toEqual(["You rank Director 1's films well above your average (3 films)"]);
+    });
+
+    test("other people's films never show up, and neither do films that are not sorted or unsorted", async () => {
+      await saveBriefs([film(2), film(3), film(4), film(5)]);
+      await setPlace("other@example.com", 1, loved);
+      await setPlace("other@example.com", 2, unsorted);
+      await setPlace(me, 3, { state: "watchlist", tap: null, skipped: false });
+      await setPlace(me, 4, hiddenFilm);
+      await setPlace(me, 5, { state: "unranked", tap: "loved", skipped: false });
+      expect(await mine()).toEqual({ ranking: [], unsorted: [], taste: [] });
+    });
+
+    test("holds no overview, keywords or tagline", async () => {
+      await saveBriefs([film(2, { overview: "A secret twist." })]);
+      await setPlace(me, 1, loved);
+      await setPlace(me, 2, unsorted);
+      const text = await (await getMine(as.owner)).text();
+      expect(text).not.toContain("secret twist");
+      expect(text).not.toContain("story of film");
+    });
+
+    test("every move the screens make", async () => {
+      await saveBriefs([film(2), film(3)]);
+      await setPlace(me, 1, loved);
+      await setPlace(me, 2, loved);
+      await setPlace(me, 3, loved);
+      await getPool().query("insert into duels (id, owner_email, film_a, film_b, winner) values ($1, $2, 1, 2, 'a'), ($3, $2, 2, 3, 'a')", [
+        "11111111-1111-4111-8111-111111111111", me, "22222222-2222-4222-8222-222222222222",
+      ]);
+      expect(idsOf((await mine()).ranking)).toEqual([1, 2, 3]);
+
+      // Loved to Meh moves the film down.
+      await setPlace(me, 1, meh);
+      expect(idsOf((await mine()).ranking)).toEqual([2, 3, 1]);
+      await setPlace(me, 1, loved);
+      expect(idsOf((await mine()).ranking)).toEqual([1, 2, 3]);
+
+      // Don't rank it: out of the ranking and into settings, with its tap.
+      await setPlace(me, 2, { state: "unranked", tap: "loved", skipped: false });
+      expect(idsOf((await mine()).ranking)).toEqual([1, 3]);
+      expect((await (await getSettings(as.owner)).json()).unranked).toEqual([
+        { id: 2, title: "Film 2", year: 2000, posterPath: "/poster2.jpg", tap: "loved" },
+      ]);
+
+      // Back to sorted: its duels were kept, so it is back in its old place.
+      await setPlace(me, 2, loved);
+      expect(idsOf((await mine()).ranking)).toEqual([1, 2, 3]);
+      expect((await (await getSettings(as.owner)).json()).unranked).toEqual([]);
+
+      // Not seen: gone for good, and its duels with it.
+      await setPlace(me, 2, { state: "none", tap: null, skipped: false });
+      expect(idsOf((await mine()).ranking)).toEqual([1, 3]);
+      expect((await getPool().query("select 1 from duels")).rowCount).toBe(0);
+      await setPlace(me, 2, loved);
+      expect(idsOf((await mine()).ranking)).toEqual([1, 2, 3]);
+      expect((await loadRanked(me)).map((f) => f.score)).toEqual([1600, 1600, 1600]);
+    });
+  });
+
+  describe("settings", () => {
+    test("a new person has the minimum rating 7 and nothing hidden", async () => {
+      const reply = await getSettings(as.owner);
+      expect(reply.status).toBe(200);
+      expect(reply.headers.get("cache-control")).toContain("no-store");
+      expect(await reply.json()).toEqual({ minRating: 7, hidden: [], unranked: [] });
+    });
+
+    test("hidden and unranked films, each by title without regard to case, then id, with exactly their fields", async () => {
+      await saveBriefs([film(2, { title: "banana" }), film(3, { title: "Apple" }), film(4, { title: "apple" }), film(5, { title: "Cherry" })]);
+      await setPlace(me, 2, hiddenFilm);
+      await setPlace(me, 3, hiddenFilm);
+      await setPlace(me, 4, hiddenFilm);
+      await setPlace(me, 5, hiddenFilm);
+      await setPlace(me, 1, { state: "unranked", tap: "meh", skipped: false });
+      const { hidden, unranked } = await (await getSettings(as.owner)).json();
+      expect(idsOf(hidden)).toEqual([3, 4, 2, 5]);
+      expect(hidden[0]).toEqual({ id: 3, title: "Apple", year: 2000, posterPath: "/poster3.jpg" });
+      expect(unranked).toEqual([{ id: 1, title: "Film 1", year: 2000, posterPath: "/poster1.jpg", tap: "meh" }]);
+    });
+
+    test("unranked films come by title too, and another person's films never show", async () => {
+      await saveBriefs([film(2, { title: "Zed" }), film(3, { title: "alpha" }), film(4)]);
+      await setPlace(me, 2, { state: "unranked", tap: "loved", skipped: false });
+      await setPlace(me, 3, { state: "unranked", tap: "liked", skipped: false });
+      await setPlace("other@example.com", 4, hiddenFilm);
+      await setPlace("other@example.com", 1, { state: "unranked", tap: "loved", skipped: false });
+      const { hidden, unranked } = await (await getSettings(as.owner)).json();
+      expect(idsOf(unranked)).toEqual([3, 2]);
+      expect(hidden).toEqual([]);
+    });
+
+    test("the minimum rating roundtrips, null included", async () => {
+      for (const value of [6, 6.5, 7, 7.5, 8, null, 7]) {
+        const reply = await putSettings(as.owner, { minRating: value });
+        expect(reply.status).toBe(204);
+        expect(reply.body).toBeNull();
+        expect(await minRating()).toBe(value);
+      }
+    });
+
+    test("saving the minimum rating never changes dueling, and the other way round", async () => {
+      await putSettings(as.owner, { minRating: 8 });
+      expect((await sort.GET(new Request(`${base}/sort`, { headers: { cookie: as.owner } })).then((r) => r.json())).dueling).toBe(false);
+      await sort.PUT(new Request(`${base}/sort`, { method: "PUT", headers: { cookie: as.owner }, body: JSON.stringify({ dueling: true }) }));
+      expect(await minRating()).toBe(8);
+      await putSettings(as.owner, { minRating: null });
+      const { rows } = await getPool().query("select min_rating, dueling from settings where owner_email = $1", [me]);
+      expect(rows).toEqual([{ min_rating: null, dueling: true }]);
+    });
+
+    test("a first save of the minimum rating leaves dueling off, and only the owner's row changes", async () => {
+      await putSettings(as.owner, { minRating: 6.5 });
+      await getPool().query("insert into settings (owner_email, min_rating, dueling) values ('other@example.com', 7, true)");
+      await putSettings(as.owner, { minRating: 8 });
+      const { rows } = await getPool().query("select owner_email, min_rating, dueling from settings order by 1");
+      expect(rows).toEqual([
+        { owner_email: "other@example.com", min_rating: 7, dueling: true },
+        { owner_email: me, min_rating: 8, dueling: false },
+      ]);
+    });
+
+    test("a stored null reads as off and no row as 7", async () => {
+      await getPool().query("insert into settings (owner_email, min_rating) values ($1, null)", [me]);
+      expect(await minRating()).toBeNull();
+      await getPool().query("truncate settings");
+      expect(await minRating()).toBe(7);
+    });
+
+    test("anything else gets 400 and saves nothing", async () => {
+      const bad: unknown[] = [
+        "{", "", {}, [], null, { minRating: undefined }, { minRating: 5 }, { minRating: 9 }, { minRating: 7.2 }, { minRating: "7" }, { minRating: "off" },
+        { minRating: 0 }, { minRating: -1 }, { minRating: true }, { minRating: [7] }, { rating: 7 },
+      ];
+      for (const body of bad) expect((await putSettings(as.owner, body)).status, JSON.stringify(body)).toBe(400);
+      expect((await getPool().query("select 1 from settings")).rowCount).toBe(0);
+    });
+
+    test("the choices are the ones in MIN_RATING_CHOICES", () => expect(MIN_RATING_CHOICES).toEqual([null, 6, 6.5, 7, 7.5, 8]));
+  });
+
+  describe("for you follows the minimum rating", () => {
+    const favourites = [2, 9, 18, 27, 36];
+    const cards = async () => (await (await suggestions.GET(new Request(`${base}/suggestions`, { headers: { cookie: as.owner } }))).json()).cards as { id: number; imdbRating: number | null }[];
+
+    test("turning it off brings lower-rated films back, and a lower minimum too", async () => {
+      await fake({});
+      await saveBriefs(favourites.map((n) => film(n)));
+      for (const n of favourites) await setPlace(me, n, loved);
+      await fillIn(me);
+      const usual = await cards();
+      await putSettings(as.owner, { minRating: 8 });
+      const strict = await cards();
+      await putSettings(as.owner, { minRating: null });
+      const off = await cards();
+      expect(off.length).toBeGreaterThan(usual.length);
+      expect(strict.length).toBeLessThanOrEqual(usual.length);
+      const lower = off.filter((c) => !usual.some((u) => u.id === c.id));
+      expect(lower.length).toBeGreaterThan(0);
+      expect(lower.every((c) => c.imdbRating === null || c.imdbRating < 7)).toBe(true);
+      await putSettings(as.owner, { minRating: 7 });
+      expect((await cards()).map((c) => c.id)).toEqual(usual.map((c) => c.id));
     });
   });
 });
