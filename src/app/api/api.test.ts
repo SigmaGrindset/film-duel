@@ -2,17 +2,19 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vit
 import { getAuth } from "@/server/auth";
 import { getPool } from "@/server/db";
 import { saveBriefs } from "@/server/films";
-import { place, setPlace } from "@/server/library";
+import { loadRanked, place, setPlace } from "@/server/library";
 import { visitor } from "@/server/owner";
 import { emptyTables, film } from "@/server/test-helpers";
 import { loginCookies } from "../../../e2e/login";
+import * as duels from "./duels/route";
+import * as duel from "./duels/[id]/route";
 import * as library from "./library/[filmId]/route";
 import * as sort from "./sort/route";
 
 const me = process.env.OWNER_EMAIL!;
 const as: Record<string, string> = {};
 const url = "http://localhost:3100/api/library/1";
-const loved = { state: "sorted", tap: "loved", skipped: false };
+const loved = { state: "sorted", tap: "loved", skipped: false } as const;
 
 const header = async (email: string, verified = true) =>
   (await loginCookies(email, verified)).map((c) => `${c.name}=${c.value}`).join("; ");
@@ -218,5 +220,175 @@ describe("the quick sort", () => {
     expect((await putSort(as[who], { dueling: true })).status).toBe(status);
     const { rowCount } = await getPool().query("select 1 from settings");
     expect(rowCount).toBe(0);
+  });
+});
+
+describe("duels", () => {
+  const duelsUrl = "http://localhost:3100/api/duels";
+  const ids = [1, 2, 3, 4, 5, 6];
+  const [u1, u2, u3] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
+  const getPairs = (cookie: string, waiting?: string) =>
+    duels.GET(new Request(waiting === undefined ? duelsUrl : `${duelsUrl}?waiting=${waiting}`, { headers: { cookie } }));
+  const post = (cookie: string, body: unknown) =>
+    duels.POST(new Request(duelsUrl, { method: "POST", headers: { cookie }, body: typeof body === "string" ? body : JSON.stringify(body) }));
+  const undo = (cookie: string, id: string) =>
+    duel.DELETE(new Request(`${duelsUrl}/${id}`, { method: "DELETE", headers: { cookie } }), { params: Promise.resolve({ id }) });
+  const answer = (id: string, a = 1, b = 2, winner = "a") => ({ id, a, b, winner });
+  const rows = async () => (await getPool().query("select id, owner_email, film_a, film_b, winner from duels order by seq")).rows;
+  const key = ([a, b]: { id: number }[]) => [a.id, b.id].sort().join("-");
+  const sortThree = async () => {
+    await saveBriefs([film(2), film(3)]);
+    for (const id of [1, 2, 3]) await setPlace(me, id, loved);
+  };
+
+  beforeEach(async () => {
+    await saveBriefs(ids.map((n) => film(n, { overview: `Secret twist ${n}.` })));
+  });
+
+  test("GET gives 10 pairs of tiles, with no IMDb text or overview", async () => {
+    for (const id of ids) await setPlace(me, id, loved);
+    await getPool().query("update films set imdb_rating = 8.8, imdb_votes = 1234");
+    const reply = await getPairs(as.owner);
+    expect(reply.status).toBe(200);
+    expect(reply.headers.get("cache-control")).toContain("no-store");
+    const text = await reply.text();
+    const { pairs } = JSON.parse(text);
+    expect(pairs).toHaveLength(10);
+    expect(pairs[0][0]).toEqual({ id: expect.any(Number), title: expect.stringMatching(/^Film \d$/), year: 2000, posterPath: expect.stringMatching(/^\/poster\d\.jpg$/) });
+    expect(Object.keys(pairs[0][0]).sort()).toEqual(["id", "posterPath", "title", "year"]);
+    expect(text.toLowerCase()).not.toContain("imdb");
+    expect(text).not.toContain("Secret twist");
+    expect(text).not.toContain("1234");
+    expect(text).not.toContain("8.8");
+  });
+
+  test("GET leaves out waiting pairs, as if they had just met", async () => {
+    await sortThree();
+    for (const waiting of ["1-2,1-3", "2-1,3-1", "1-2,3-1"]) {
+      const { pairs } = await (await getPairs(as.owner, waiting)).json();
+      expect(key(pairs[0])).toBe("2-3");
+    }
+  });
+
+  test("GET treats the last saved duels as recent", async () => {
+    await sortThree();
+    expect((await post(as.owner, answer(u1, 1, 2))).status).toBe(204);
+    expect((await post(as.owner, answer(u2, 3, 1))).status).toBe(204);
+    expect(key((await (await getPairs(as.owner)).json()).pairs[0])).toBe("2-3");
+  });
+
+  test("GET counts saved duels oldest first, so the pair that met longest ago comes first", async () => {
+    await sortThree();
+    for (const [id, a, b] of [[u1, 1, 2], [u2, 1, 3], [u3, 2, 3]] as const) await post(as.owner, answer(id, a, b));
+    const { pairs } = await (await getPairs(as.owner)).json();
+    expect(pairs.slice(0, 3).map(key)).toEqual(["1-2", "1-3", "2-3"]);
+  });
+
+  test("GET takes missing and empty waiting, and 400 for a bad one", async () => {
+    await sortThree();
+    expect((await getPairs(as.owner)).status).toBe(200);
+    expect((await getPairs(as.owner, "")).status).toBe(200);
+    for (const bad of ["x", "1-", "-2", "1-2-3", "1-2,", "1-2,,3-4", "1-a", "1_2", "99999999999-1", "1-2;3-4"]) {
+      expect((await getPairs(as.owner, bad)).status, bad).toBe(400);
+    }
+  });
+
+  test("GET gives no pairs with fewer than 2 sorted films", async () => {
+    expect(await (await getPairs(as.owner)).json()).toEqual({ pairs: [] });
+    await setPlace(me, 1, loved);
+    expect(await (await getPairs(as.owner)).json()).toEqual({ pairs: [] });
+  });
+
+  test("POST saves an answer for the owner", async () => {
+    await sortThree();
+    const reply = await post(as.owner, answer(u1, 1, 2, "draw"));
+    expect(reply.status).toBe(204);
+    expect(reply.body).toBeNull();
+    expect(await rows()).toEqual([{ id: u1, owner_email: me, film_a: 1, film_b: 2, winner: "draw" }]);
+  });
+
+  test("saving the same answer twice counts once", async () => {
+    await sortThree();
+    expect((await post(as.owner, answer(u1))).status).toBe(204);
+    expect((await post(as.owner, answer(u1))).status).toBe(204);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  test("two identical requests at the same moment save one row and both get 204", async () => {
+    await sortThree();
+    const replies = await Promise.all(Array.from({ length: 6 }, () => post(as.owner, answer(u1))));
+    expect(replies.map((r) => r.status)).toEqual([204, 204, 204, 204, 204, 204]);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  test("a saved id gets 204 whatever changed since, and changes nothing", async () => {
+    await sortThree();
+    await post(as.owner, answer(u1, 1, 2, "a"));
+    await setPlace(me, 2, { state: "watchlist", tap: null, skipped: false });
+    expect((await post(as.owner, answer(u1, 1, 2, "a"))).status).toBe(204);
+    expect((await post(as.owner, answer(u1, 1, 3, "b"))).status).toBe(204);
+    expect(await rows()).toEqual([{ id: u1, owner_email: me, film_a: 1, film_b: 2, winner: "a" }]);
+  });
+
+  test("a bad answer gets 400 and saves nothing", async () => {
+    await sortThree();
+    await setPlace(me, 4, { state: "unsorted", tap: null, skipped: false });
+    await setPlace(me, 5, { state: "unranked", tap: "loved", skipped: false });
+    const bad: unknown[] = [
+      "{", "", [], {}, answer(u1, 1, 1), answer(u1, 1, 4), answer(u1, 4, 1), answer(u1, 1, 5), answer(u1, 1, 6), answer(u1, 1, 99),
+      answer("not-a-uuid"), answer(""), answer(u1, 1, 2, "tie"), answer(u1, 1.5, 2), answer(u1, -1, 2), answer(u1, 1, 99999999999),
+      { ...answer(u1), a: "1" }, { a: 1, b: 2, winner: "a" }, { id: u1, a: 1, b: 2 }, { ...answer(u1), id: 5 },
+    ];
+    for (const body of bad) expect((await post(as.owner, body)).status, JSON.stringify(body)).toBe(400);
+    expect(await rows()).toEqual([]);
+  });
+
+  test("undo removes the answer", async () => {
+    await sortThree();
+    const start = await loadRanked(me);
+    await post(as.owner, answer(u1, 1, 2, "a"));
+    expect(await loadRanked(me)).not.toEqual(start);
+    const reply = await undo(as.owner, u1);
+    expect(reply.status).toBe(204);
+    expect(reply.body).toBeNull();
+    expect(await loadRanked(me)).toEqual(start);
+    expect((await undo(as.owner, u1)).status).toBe(204);
+  });
+
+  test("undo of someone else's duel does nothing", async () => {
+    await sortThree();
+    await getPool().query("insert into duels (id, owner_email, film_a, film_b, winner) values ($1, 'someone@example.com', 1, 2, 'a')", [u3]);
+    expect((await undo(as.owner, u3)).status).toBe(204);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  test("undo takes only the id it is given", async () => {
+    await sortThree();
+    await post(as.owner, answer(u1));
+    await post(as.owner, answer(u2, 1, 3));
+    await undo(as.owner, u1);
+    expect((await rows()).map((r) => r.id)).toEqual([u2]);
+  });
+
+  test("undo with an id that is not a uuid gets 400", async () => {
+    await sortThree();
+    await post(as.owner, answer(u1));
+    for (const id of ["1", "abc", "11111111-1111-4111-8111-11111111111", "11111111111141118111111111111111", "%20"]) {
+      expect((await undo(as.owner, id)).status, id).toBe(400);
+    }
+    expect(await rows()).toHaveLength(1);
+  });
+
+  test.each([
+    ["nobody", 401],
+    ["unverified", 401],
+    ["stranger", 403],
+  ])("%s gets %i on all three", async (who, status) => {
+    await sortThree();
+    await post(as.owner, answer(u2, 1, 3));
+    expect((await getPairs(as[who])).status).toBe(status);
+    expect((await post(as[who], answer(u1))).status).toBe(status);
+    expect((await undo(as[who], u2)).status).toBe(status);
+    expect((await rows()).map((r) => r.id)).toEqual([u2]);
   });
 });
