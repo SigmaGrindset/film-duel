@@ -1,6 +1,6 @@
 import { rank } from "@/taste/ranking";
 import type { Duel, FilmTile, Ranked, SortState, Tap } from "@/taste/types";
-import { getPool } from "./db";
+import { getPool, inTransaction } from "./db";
 
 export type Place = {
   state: "unsorted" | "sorted" | "unranked" | "watchlist" | "hidden" | "none";
@@ -19,9 +19,7 @@ export async function place(email: string, filmId: number): Promise<Place> {
 
 /** Moves a film. Saying it was not seen (`none`) also deletes this person's duels with it. */
 export async function setPlace(email: string, filmId: number, next: Place): Promise<void> {
-  const client = await getPool().connect();
-  try {
-    await client.query("begin");
+  await inTransaction(async (client) => {
     await client.query(
       `insert into library (owner_email, film_id, state, tap, skipped) values ($1, $2, $3, $4, $5)
        on conflict (owner_email, film_id) do update set state = excluded.state, tap = excluded.tap, skipped = excluded.skipped`,
@@ -30,13 +28,7 @@ export async function setPlace(email: string, filmId: number, next: Place): Prom
     if (next.state === "none") {
       await client.query("delete from duels where owner_email = $1 and (film_a = $2 or film_b = $2)", [email, filmId]);
     }
-    await client.query("commit");
-  } catch (error) {
-    await client.query("rollback").catch(() => {});
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 /** Every sorted film with its tap, best first, after this person's duels in the order they happened. */

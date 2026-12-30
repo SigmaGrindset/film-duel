@@ -1,7 +1,8 @@
 import { afterAll, beforeEach, expect, test } from "vitest";
 import { fake } from "../../scripts/fake-services";
 import { getPool } from "./db";
-import { saveBriefs, saveDetails, updateRatings } from "./films";
+import { ImdbDown } from "./imdb";
+import { markDetailed, replaceFilmography, replaceRecommendations, saveBriefs, saveDetails, updateRatings } from "./films";
 import { emptyTables, film } from "./test-helpers";
 
 const one = async (sql: string, params: unknown[] = []) => (await getPool().query(sql, params)).rows[0];
@@ -65,7 +66,7 @@ test("a missing rating in the file keeps the old rating", async () => {
 test("a failed download changes nothing and throws", async () => {
   await saveDetails(film(1));
   await fake({ badRatings: true });
-  await expect(updateRatings("all")).rejects.toThrow();
+  await expect(updateRatings("all")).rejects.toThrow(ImdbDown);
   expect(await one("select imdb_rating, rating_checked_at from films")).toEqual({ imdb_rating: null, rating_checked_at: null });
 });
 
@@ -88,4 +89,52 @@ test("the plain pool gives numbers as numbers, dates as text and empty values as
   await getPool().query("insert into duels (id, owner_email, film_a, film_b, winner) values (gen_random_uuid(), 'a@b.c', 1, 2, 'a')");
   expect(typeof (await one("select seq from duels")).seq).toBe("number");
   expect((await one("select count(*) n from films")).n).toBe(2);
+});
+
+const ids = async (sql: string) => (await getPool().query(sql)).rows.map((r) => Object.values(r)[0]);
+
+// Rows are written in the order they are given, so two saves that touch the same films always lock them in the same order.
+test("briefs and directors are written in id order, whatever order they come in", async () => {
+  await saveBriefs([film(3), film(1), film(2)]);
+  expect(await ids("select id from films order by ctid")).toEqual([1, 2, 3]);
+  await saveDetails(film(4, { directors: [{ id: 603, name: "C" }, { id: 601, name: "A" }, { id: 602, name: "B" }] }));
+  expect(await ids("select id from directors order by ctid")).toEqual([601, 602, 603]);
+  expect(await ids("select director_id from directed order by ctid")).toEqual([601, 602, 603]);
+});
+
+test("a list of recommendations replaces the old one and says when it was read", async () => {
+  await saveBriefs([film(1), film(2), film(3)]);
+  await replaceRecommendations(1, [3, 2]);
+  expect(await ids("select to_film from recommendations where from_film = 1 order by to_film")).toEqual([2, 3]);
+  expect(await one("select recommended_at is not null as read from films where id = 1")).toEqual({ read: true });
+  expect(await one("select recommended_at is null as unread from films where id = 2")).toEqual({ unread: true });
+  await replaceRecommendations(1, [2]);
+  expect(await ids("select to_film from recommendations where from_film = 1")).toEqual([2]);
+  await replaceRecommendations(1, []);
+  expect(await ids("select to_film from recommendations where from_film = 1")).toEqual([]);
+});
+
+test("a failed replacement keeps the old list", async () => {
+  await saveBriefs([film(1), film(2)]);
+  await replaceRecommendations(1, [2]);
+  await expect(replaceRecommendations(1, [2, 999])).rejects.toThrow();
+  expect(await ids("select to_film from recommendations where from_film = 1")).toEqual([2]);
+});
+
+test("a filmography replaces the old one, but never drops a film whose own details name the director", async () => {
+  await saveDetails(film(1, { directors: [{ id: 501, name: "A" }] }));
+  await saveBriefs([film(2), film(3)]);
+  await replaceFilmography(501, [2, 3]);
+  expect(await ids("select film_id from directed where director_id = 501 order by film_id")).toEqual([1, 2, 3]);
+  expect(await one("select films_at is not null as read from directors where id = 501")).toEqual({ read: true });
+  await replaceFilmography(501, [3]);
+  expect(await ids("select film_id from directed where director_id = 501 order by film_id")).toEqual([1, 3]);
+  await replaceFilmography(501, []);
+  expect(await ids("select film_id from directed where director_id = 501 order by film_id")).toEqual([1]);
+});
+
+test("marking a film as looked up sets its time and changes nothing else", async () => {
+  await saveBriefs([film(1)]);
+  await markDetailed(1);
+  expect(await one("select detailed_at is not null as done, title, imdb_id from films where id = 1")).toEqual({ done: true, title: "Film 1", imdb_id: null });
 });

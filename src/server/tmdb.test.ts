@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fake } from "../../scripts/fake-services";
-import { directedBy, filmDetails, findByImdbId, inBatches, recommendations, searchFilms, TmdbDown } from "./tmdb";
+import { directedBy, filmDetails, findByImdbId, inBatches, recommendations, searchFilms, TmdbDown, TmdbNotFound } from "./tmdb";
 
 beforeEach(() => fake({}));
 
@@ -47,6 +47,18 @@ test("search sends the first page of results", async () => {
 test("TMDB being down gives TmdbDown", async () => {
   await fake({ down: true });
   await expect(searchFilms("x")).rejects.toThrow(TmdbDown);
+});
+
+test("a film or person TMDB does not know gives TmdbNotFound, any other refusal a plain error", async () => {
+  await fake({ missing: ["5"] });
+  await expect(filmDetails(5)).rejects.toThrow(TmdbNotFound);
+  await expect(recommendations(5)).rejects.toThrow(TmdbNotFound);
+  await withTmdb((_req, res) => res.writeHead(401, { "content-type": "application/json" }).end("{}"), async () => {
+    const error = await filmDetails(5).catch((e) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(TmdbNotFound);
+    expect(error).not.toBeInstanceOf(TmdbDown);
+  });
 });
 
 test("work in batches keeps the order and the limit", async () => {

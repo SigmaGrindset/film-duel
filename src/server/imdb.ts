@@ -2,6 +2,9 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 
+/** The ratings file could not be downloaded or read. Callers keep the old ratings and say IMDb is unavailable. */
+export class ImdbDown extends Error {}
+
 const HEADER = "tconst\taverageRating\tnumVotes";
 
 /**
