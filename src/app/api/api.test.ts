@@ -483,13 +483,15 @@ describe("for you", () => {
     const { cards } = JSON.parse(text);
     expect(cards.find((c: { id: number }) => c.id === 9004)).toBeTruthy();
     for (const card of cards) {
-      expect(Object.keys(card).sort()).toEqual(["genres", "id", "imdbRating", "matches", "posterPath", "premise", "runtime", "title", "year"]);
+      expect(Object.keys(card).sort()).toEqual(["genres", "id", "imdbId", "imdbRating", "matches", "posterPath", "premise", "runtime", "title", "year"]);
     }
     expect(text).not.toContain("overview");
     expect(text).not.toContain("shocking twist");
     expect(text).not.toContain("A man arrives");
     expect(text.toLowerCase()).not.toContain("tmdb");
-    expect(text).not.toContain("tt00");
+    // The IMDb id is there for the link, whole and nowhere else.
+    expect(cards.some((c: { imdbId: string | null }) => c.imdbId !== null)).toBe(true);
+    for (const { imdbId } of cards) expect(imdbId === null || /^tt\d{7}$/.test(imdbId)).toBe(true);
   });
 
   test("a film's premise can be hidden and shown again, any number of times", async () => {
@@ -776,7 +778,7 @@ describe("the watchlist and adding films", () => {
         const text = await (await getList(as.owner)).text();
         for (const card of JSON.parse(text).cards) {
           expect(Object.keys(card).sort()).toEqual([
-            "addedAt", "genres", "id", "imdbRating", "matches", "posterPath", "premise", "runtime", "score", "title", "year",
+            "addedAt", "genres", "id", "imdbId", "imdbRating", "matches", "posterPath", "premise", "runtime", "score", "title", "year",
           ]);
         }
         expect(text).not.toContain("overview");
@@ -901,9 +903,9 @@ describe("my films and settings", () => {
       const { ranking } = await mine();
       expect(idsOf(ranking)).toEqual((await loadRanked(me)).map((f) => f.id));
       expect(idsOf(ranking)).toEqual([2, 3, 1]);
-      expect(ranking[0]).toEqual({ id: 2, title: "Film 2", year: 2000, posterPath: "/poster2.jpg", tap: "loved", imdbRating: 8.1 });
+      expect(ranking[0]).toEqual({ id: 2, title: "Film 2", year: 2000, posterPath: "/poster2.jpg", tap: "loved", imdbId: null, imdbRating: 8.1 });
       expect(ranking[1].imdbRating).toBeNull();
-      for (const f of ranking) expect(Object.keys(f).sort()).toEqual(["id", "imdbRating", "posterPath", "tap", "title", "year"]);
+      for (const f of ranking) expect(Object.keys(f).sort()).toEqual(["id", "imdbId", "imdbRating", "posterPath", "tap", "title", "year"]);
     });
 
     test("duels change the order", async () => {
@@ -930,9 +932,9 @@ describe("my films and settings", () => {
       await votes(5, 500);
       const { unsorted: list } = await mine();
       expect(idsOf(list)).toEqual([4, 2, 3, 5, 1]);
-      expect(list[0]).toEqual({ id: 4, title: "Film 4", year: 2000, posterPath: "/poster4.jpg", skipped: true });
+      expect(list[0]).toEqual({ id: 4, title: "Film 4", year: 2000, posterPath: "/poster4.jpg", imdbId: null, skipped: true });
       expect(list[2].skipped).toBe(false);
-      for (const f of list) expect(Object.keys(f).sort()).toEqual(["id", "posterPath", "skipped", "title", "year"]);
+      for (const f of list) expect(Object.keys(f).sort()).toEqual(["id", "imdbId", "posterPath", "skipped", "title", "year"]);
     });
 
     test("taste is the profile over the ranking", async () => {

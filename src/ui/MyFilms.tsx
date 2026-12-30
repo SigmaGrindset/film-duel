@@ -6,7 +6,10 @@ import { useEffect, useState } from "react";
 import type { Part } from "@/client/my-films-store";
 import { useMyFilms } from "@/client/use-my-films";
 import { AddingRow } from "./AddingRow";
+import { AddLink } from "./AddLink";
 import { Frame } from "./Frame";
+import { bringBack } from "./in-place";
+import { NoteBar, useNotes } from "./NoteBar";
 import { RankRow } from "./RankRow";
 import { Taste } from "./Taste";
 import { UnsortedRow } from "./UnsortedRow";
@@ -49,16 +52,23 @@ export function MyFilms() {
     if ((await view.continueSorting()) === "saved") router.push("/");
   }
 
-  // The link is 48px high to tap, and its box 36px, so it sits in the row with room around it.
-  const add = (
-    <Link className="add-top" href="/my-films/add">
-      <span>Add a film</span>
-    </Link>
+  // A film may be in both lists for a moment, so the key names the list too.
+  const note = useNotes(
+    [
+      ...view.ranking.map((i) => ({ key: `ranking ${i.card.id}`, title: i.card.title, gone: i.gone, notSaved: i.notSaved, canUndo: i.canUndo })),
+      ...view.unsorted.map((i) => ({ key: `unsorted ${i.card.id}`, title: i.card.title, gone: i.gone, notSaved: i.notSaved, canUndo: true })),
+    ],
+    view.generation,
   );
+  const undo = (key: string) => {
+    const [from, id] = key.split(" ");
+    setOpen(null);
+    bringBack(list, Number(id), () => (from === "ranking" ? view.restore : view.undoUnsorted)(Number(id)));
+  };
+
   const say = (text: string, role?: "status" | "alert") => <p className="notice" role={role}>{text}</p>;
   const adding = view.rows.map((row) => <AddingRow key={row.id} row={row} onRetry={() => view.retryAdd(row.id)} />);
-  // Their numbers count only films still ranked.
-  let number = 0;
+  const ranking = view.ranking.filter((i) => !i.gone);
   const left = view.unsorted.filter((i) => !i.gone);
 
   let page;
@@ -88,7 +98,7 @@ export function MyFilms() {
             {view.continueFailed && <p className="unsaved" role="alert">Not saved. Try again</p>}
           </div>
           <ul className="films">
-            {view.unsorted.map((item) => (
+            {left.map((item) => (
               <UnsortedRow
                 key={item.card.id}
                 item={item}
@@ -102,12 +112,11 @@ export function MyFilms() {
                   setOpen(null);
                   view.removeUnsorted(item.card.id);
                 }}
-                onUndo={() => view.undoUnsorted(item.card.id)}
               />
             ))}
           </ul>
         </>
-      ) : view.ranking.length === 0 ? (
+      ) : ranking.length === 0 ? (
         <div className="notice">
           <p className="lead">No films sorted yet</p>
           <Link className="text" href="/">
@@ -116,14 +125,13 @@ export function MyFilms() {
         </div>
       ) : (
         <ul className="films">
-          {view.ranking.map((item) => {
+          {ranking.map((item, at) => {
             const id = item.card.id;
-            if (!item.gone) number++;
             return (
               <RankRow
                 key={id}
                 item={item}
-                number={number}
+                number={at + 1}
                 open={open?.id === id}
                 asking={open?.id === id && open.asking}
                 onToggle={() => toggle(id)}
@@ -141,7 +149,6 @@ export function MyFilms() {
                   setOpen(null);
                   view.remove(id);
                 }}
-                onUndo={() => view.restore(id)}
               />
             );
           })}
@@ -156,7 +163,12 @@ export function MyFilms() {
   }
 
   return (
-    <Frame current="my-films" left={<h1>My films</h1>} right={add}>
+    <Frame
+      current="my-films"
+      left={<h1>My films</h1>}
+      note={<NoteBar note={loading ? null : note} onUndo={undo} />}
+      right={<AddLink href="/my-films/add" />}
+    >
       <div className="bar">
         <div className="switch parts" role="group" aria-label="Show">
           {parts.map(({ part: p, name }) => (

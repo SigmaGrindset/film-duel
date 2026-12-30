@@ -47,6 +47,30 @@ test("tapping the left poster is a win for the left film, and the right one for 
   await expect.poll(async () => (await savedDuels()).map((d) => d.winner)).toEqual(["a", "b"]);
 });
 
+test("the arrow keys choose a film or neither, and Z and Ctrl+Z undo", async ({ page }) => {
+  await duelingStarted(page);
+  await expect(halves(page)).toHaveCount(2);
+  const first = await onScreen(page);
+  for (const key of ["ArrowLeft", "ArrowRight", "ArrowDown"]) {
+    const before = await onScreen(page);
+    await page.keyboard.press(key);
+    await expect.poll(() => onScreen(page)).not.toEqual(before);
+    await page.waitForTimeout(NEW_PAIR);
+  }
+  await expect.poll(async () => (await savedDuels()).map((d) => d.winner)).toEqual(["a", "b", "draw"]);
+  for (const key of ["z", "Control+z", "z"]) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(NEW_PAIR);
+  }
+  expect(await onScreen(page)).toEqual(first);
+  await expect.poll(async () => (await savedDuels()).length).toBe(0);
+  // Not from another tab.
+  await openTab(page, "My films");
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForTimeout(400);
+  expect(await savedDuels()).toHaveLength(0);
+});
+
 test("Undo goes back through several answers in a row", async ({ page }) => {
   await duelingStarted(page);
   await expect(halves(page)).toHaveCount(2);
@@ -71,6 +95,7 @@ test("no IMDb rating and no overview on the page or in the answers", async ({ pa
   await expect(halves(page)).toHaveCount(2);
   const text = await page.locator("body").innerText();
   expect(text).not.toMatch(/imdb|\d\.\d\/10/i);
+  await expect(page.locator('a[href*="imdb"]')).toHaveCount(0);
   const body = await (await page.request.get("/api/duels")).text();
   expect(body).not.toMatch(/imdb|overview|rating/i);
 });

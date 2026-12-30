@@ -105,6 +105,11 @@ export async function expectNoScroll(page: Page) {
 /** The buttons ignore taps for 250 ms after a new film appears, so a double tap can't sort two. */
 export const afterNewFilm = (page: Page) => page.waitForTimeout(300);
 
+/** What the top row says about the last thing that happened to a film. A page kept hidden behind this one may have its own. */
+export const note = (page: Page) => page.locator(".note").filter({ visible: true });
+/** The button in that message: "Undo", or "Undo another" after an Undo. */
+export const undo = (page: Page) => note(page).getByRole("button", { name: /^Undo( another)?$/ });
+
 export const uniqueEmail = () => `stranger-${randomUUID().slice(0, 8)}@example.com`;
 
 /** The owner has these films Loved (the first 210 films by votes), the rest unsorted, and For you is open. */

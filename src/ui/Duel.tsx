@@ -6,6 +6,7 @@ import type { Pair } from "@/client/duel-store";
 import type { FilmTile } from "@/taste/types";
 import { Frame } from "./Frame";
 import { Poster, posterUrl } from "./Poster";
+import { useKeys } from "./use-keys";
 
 /** How many pairs behind the one on screen have their posters loaded already. */
 const PRELOAD = 5;
@@ -38,6 +39,7 @@ export function Duel() {
     // Kept in a ref so the browser doesn't drop the downloads.
     loading.current = ahead.split(",").filter(Boolean).map((path) => Object.assign(new Image(), { src: posterUrl(path) }));
   }, [ahead]);
+  useKeys({ arrowleft: () => choose("a"), arrowright: () => choose("b"), arrowdown: () => choose("draw"), z: undo });
 
   const top = (
     <>
@@ -94,6 +96,9 @@ export function Duel() {
             Undo
           </button>
         </div>
+        <p className="keys" aria-hidden="true">
+          <kbd>←</kbd>left film<kbd>→</kbd>right film<kbd>↓</kbd>can&apos;t decide<kbd>Z</kbd>undo
+        </p>
       </div>
     </Frame>
   );

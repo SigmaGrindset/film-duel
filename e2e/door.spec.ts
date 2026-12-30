@@ -30,7 +30,7 @@ test("the right tab is marked in the first HTML of each address", async ({ page 
     // The frame that shows while the login is checked, and the page's own.
     expect(navs.length, path).toBeGreaterThanOrEqual(1);
     for (const nav of navs) {
-      const marked = [...nav.matchAll(/<a [^>]*aria-current="page"[^>]*>([^<]*)<\/a>/g)].map((m) => m[1]);
+      const marked = [...nav.matchAll(/<a [^>]*aria-current="page"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[1].replace(/<[^>]*>/g, ""));
       expect(marked, path).toEqual(name ? [name] : []);
     }
   }

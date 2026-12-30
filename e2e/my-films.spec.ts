@@ -2,14 +2,18 @@ import type { Locator, Page } from "@playwright/test";
 import { getPool } from "@/server/db";
 import { saveDuel } from "@/server/duels";
 import { setPlace, type Place } from "@/server/library";
-import { openTab, duelingStarted, expect, expectNoSidewaysScroll, firstFilms, freshOwner, owner, test } from "./helpers";
+import { openTab, duelingStarted, expect, expectNoSidewaysScroll, firstFilms, freshOwner, note, owner, test, undo } from "./helpers";
 
 type Tap = "meh" | "liked" | "loved";
 const sorted = (tap: Tap): Place => ({ state: "sorted", tap, skipped: false });
 const word = { meh: "Meh", liked: "Liked", loved: "Loved" } as const;
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const button = (where: Page | Locator, name: string) => where.getByRole("button", { name, exact: true });
+/** The rows, each a button over its whole line. */
 const rows = (page: Page) => page.locator("button.rank-row");
+/** What the rows look like: the button itself has nothing in it. */
+const lines = (page: Page) => page.locator(".rank-line");
+const lineOf = (page: Page, title: string) => lines(page).filter({ has: rowOf(page, title) });
 /** The ranking's row of a film, by its title (the name is "number. title, answer"). */
 const rowOf = (page: Page, title: string) => page.getByRole("button", { name: new RegExp(`^\\d+\\. ${escaped(title)}, (Meh|Liked|Loved)$`) });
 /** A row of the Unsorted part, by its title. */
@@ -54,7 +58,7 @@ test("the ranking is one compact row per film in order, with its answer in words
     { number: 9, title: "Film 5", answer: "Meh" },
     { number: 10, title: "Film 8", answer: "Meh" },
   ]);
-  const first = rowOf(page, "Film 2");
+  const first = lineOf(page, "Film 2");
   await expect(first.getByText("Loved", { exact: true })).toBeVisible();
   await expect(first.locator("img.poster")).toHaveAttribute("loading", "lazy");
   await expect(page.getByRole("heading")).toHaveCount(1);
@@ -71,6 +75,28 @@ test("the ranking is one compact row per film in order, with its answer in words
     if (b.y + b.height <= box.y + box.height) inView++;
   }
   expect(inView).toBeGreaterThanOrEqual(8);
+});
+
+test("the IMDb rating in a row opens IMDb and not the row, and Unsorted has the link without the rating", async ({ page, context }) => {
+  await freshOwner(page, { 1: sorted("loved"), 2: { state: "unsorted", tap: null, skipped: true } });
+  const known = await getPool().query("select id, imdb_id, imdb_rating from films where id in (1, 2)");
+  await getPool().query("update films set imdb_id = case id when 1 then 'tt9999991' else 'tt9999992' end, imdb_rating = 8.1 where id in (1, 2)");
+  try {
+    await page.goto("/my-films");
+    await context.route("https://www.imdb.com/**", (route) => route.fulfill({ body: "IMDb" }));
+    const link = lineOf(page, "Film 1").getByRole("link");
+    await expect(link).toHaveText("8.1 IMDb");
+    const opened = context.waitForEvent("page");
+    await link.click();
+    await expect(await opened).toHaveURL("https://www.imdb.com/title/tt9999991/");
+    await expect(rowOf(page, "Film 1")).toHaveAttribute("aria-expanded", "false");
+    await part(page, "Unsorted").click();
+    const other = lines(page).filter({ has: unsortedRow(page, "Film 2") });
+    await expect(other.getByRole("link")).toHaveAttribute("href", "https://www.imdb.com/title/tt9999992/");
+    await expect(other).not.toContainText("8.1");
+  } finally {
+    for (const film of known.rows) await getPool().query("update films set imdb_id = $2, imdb_rating = $3 where id = $1", [film.id, film.imdb_id, film.imdb_rating]);
+  }
 });
 
 test("a row opens Meh, Liked and Loved with the answer marked, one row at a time, and closes again", async ({ page }) => {
@@ -113,7 +139,7 @@ test("changing Loved to Meh shows the new mark at once, then the film moves down
   await rowOf(page, "Film 1").click();
   await button(page.getByRole("group", { name: "How was Film 1?" }), "Meh").click();
   await expect(rowOf(page, "Film 1")).toHaveAttribute("aria-expanded", "false");
-  await expect(rowOf(page, "Film 1").getByText("Meh", { exact: true })).toBeVisible();
+  await expect(lineOf(page, "Film 1").getByText("Meh", { exact: true })).toBeVisible();
   await expect.poll(() => titles(page)).toEqual(["Film 2", "Film 3", "Film 1", "Film 4"]);
   expect((await order(page)).map((r) => r.number)).toEqual([1, 2, 3, 4]);
   expect(await libraryRow(1)).toMatchObject({ state: "sorted", tap: "meh" });
@@ -166,27 +192,41 @@ test.describe("when a save fails", () => {
     await rowOf(page, "Film 1").click();
     await button(page.getByRole("group", { name: "How was Film 1?" }), "Meh").click();
     await expect(page.getByRole("alert").filter({ hasText: "Not saved. Try again" })).toBeVisible();
-    await expect(rowOf(page, "Film 1").getByText("Loved", { exact: true })).toBeVisible();
+    await expect(lineOf(page, "Film 1").getByText("Loved", { exact: true })).toBeVisible();
     expect(await libraryRow(1)).toMatchObject({ tap: "loved" });
   });
 });
 
-test("Don't rank it: a slim row with Undo, the film is out of the numbers and of For you, and Undo brings it back", async ({ page }) => {
+test("Don't rank it: a message with Undo, the film is out of the numbers and of For you, and Undo brings it back", async ({ page }) => {
   await ranked(page, ["loved", "loved", "liked"]);
   await rowOf(page, "Film 1").click();
   await button(page, "Don't rank it").click();
-  await expect(page.getByText("Film 1 isn't ranked any more. You can restore it in Settings")).toBeVisible();
-  await expect(button(page, "Undo, Film 1")).toBeVisible();
+  await expect(note(page)).toContainText("Film 1 isn't ranked any more. You can restore it in Settings");
+  await expect(undo(page)).toBeVisible();
   // The numbers count only films still ranked.
   expect((await order(page)).map((r) => `${r.number} ${r.title}`)).toEqual(["1 Film 2", "2 Film 3"]);
   await expect.poll(() => libraryRow(1)).toMatchObject({ state: "unranked", tap: "loved" });
   const suggestions = await page.request.get("/api/suggestions");
   expect(JSON.stringify(await suggestions.json())).not.toContain('"id":1,');
-  // The slim row stays, with its Undo, until the ranking is read again.
-  await button(page, "Undo, Film 1").click();
+  await undo(page).click();
   await expect.poll(() => libraryRow(1)).toMatchObject({ state: "sorted", tap: "loved" });
   await expect(rowOf(page, "Film 1")).toBeVisible();
   expect((await order(page)).map((r) => r.number)).toEqual([1, 2, 3]);
+});
+
+test("on a phone the message leaves the way to Settings free, and says all of it with a long title", async ({ page }) => {
+  await freshOwner(page);
+  const film = { id: 1, title: "The Lord of the Rings: The Return of the King", year: 2003, posterPath: null, tap: "loved", imdbId: null, imdbRating: null };
+  await page.route("**/api/my-films", (route) => route.fulfill({ json: { ranking: [film], unsorted: [], taste: [] } }));
+  await page.route("**/api/library/*", (route) => route.fulfill({ status: 204 }));
+  await page.goto("/my-films");
+  await rows(page).first().click();
+  await button(page, "Don't rank it").click();
+  const text = note(page).locator("p");
+  await expect(text).toHaveText(`${film.title} isn't ranked any more. You can restore it in Settings`);
+  expect(await text.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
 });
 
 test("a film taken out with Don't rank it is not in the ranking when the screen is opened again", async ({ page }) => {
@@ -215,14 +255,14 @@ test("I haven't seen it asks first, Cancel leaves everything, and then it delete
   expect(await libraryRow(1)).toMatchObject({ state: "sorted" });
   await button(page, "I haven't seen it").click();
   await button(page.getByRole("group", { name: "Take out Film 1" }), "I haven't seen it").click();
-  await expect(page.getByText("Film 1 is out of your films")).toBeVisible();
+  await expect(note(page)).toContainText("Film 1 is out of your films");
   await expect(page.getByRole("button", { name: /^Undo/ })).toHaveCount(0);
   await expect.poll(() => libraryRow(1)).toMatchObject({ state: "none" });
   // Its duels are gone, the other duel stays.
   expect(await duelCount()).toBe(1);
 });
 
-test("Unsorted: how many are left, an answer makes a slim row with Undo, and the film is in the ranking", async ({ page }) => {
+test("Unsorted: how many are left, an answer takes the row away with Undo, and the film is in the ranking", async ({ page }) => {
   await freshOwner(page, { 1: sorted("liked"), 2: { state: "unsorted", tap: null, skipped: true } });
   await page.goto("/my-films");
   await part(page, "Unsorted").click();
@@ -235,16 +275,17 @@ test("Unsorted: how many are left, an answer makes a slim row with Undo, and the
   await expect(button(picker, "Skip")).toHaveCount(0);
   await expect(button(picker, "I haven't seen it")).toBeVisible();
   await button(picker, "Loved").click();
-  await expect(page.getByText("You loved Film 2")).toBeVisible();
-  await expect(button(page, "Undo, Film 2")).toBeVisible();
+  await expect(note(page)).toContainText("You loved Film 2");
+  await expect(unsortedRow(page, "Film 2")).toHaveCount(0);
+  await expect(page.getByText("210 films left")).toBeVisible();
   await expect.poll(() => libraryRow(2)).toMatchObject({ state: "sorted", tap: "loved" });
-  // The slim row stays, and the ranking has the film.
+  // The message stays from one part to the other, and the ranking has the film.
   await part(page, "Ranking").click();
   await expect(rowOf(page, "Film 2")).toBeVisible();
   expect((await order(page))[0]).toMatchObject({ title: "Film 2", answer: "Loved" });
   await part(page, "Unsorted").click();
-  await expect(page.getByText("You loved Film 2")).toBeVisible();
-  await button(page, "Undo, Film 2").click();
+  await expect(note(page)).toContainText("You loved Film 2");
+  await undo(page).click();
   await expect.poll(() => libraryRow(2)).toMatchObject({ state: "unsorted", skipped: true });
   await expect(unsortedRow(page, "Film 2")).toBeVisible();
   await part(page, "Ranking").click();
@@ -257,9 +298,9 @@ test("Unsorted: I haven't seen it needs no question and can be undone", async ({
   await part(page, "Unsorted").click();
   await unsortedRow(page, "Film 2").click();
   await button(page, "I haven't seen it").click();
-  await expect(page.getByText("Film 2 is out of your films")).toBeVisible();
+  await expect(note(page)).toContainText("Film 2 is out of your films");
   await expect.poll(() => libraryRow(2)).toMatchObject({ state: "none" });
-  await button(page, "Undo, Film 2").click();
+  await undo(page).click();
   await expect.poll(() => libraryRow(2)).toMatchObject({ state: "unsorted", skipped: true });
 });
 
@@ -432,14 +473,14 @@ test("a very long title takes two lines and nothing scrolls sideways", async ({ 
   await freshOwner(page);
   const long = "Supercalifragilisticexpialidocious".repeat(4);
   const wordy = "The Extraordinarily Long and Winding Title of a Film That Goes On and On and On Forever and Ever";
-  const film = (id: number, title: string) => ({ id, title, year: 1999, posterPath: null, tap: "loved", imdbRating: 7.7 });
+  const film = (id: number, title: string) => ({ id, title, year: 1999, posterPath: null, tap: "loved", imdbId: "tt0000001", imdbRating: 7.7 });
   await page.route("**/api/my-films", (route) =>
-    route.fulfill({ json: { ranking: [film(1, long), film(2, wordy)], unsorted: [{ id: 3, title: long, year: 1999, posterPath: null, skipped: false }], taste: [] } }),
+    route.fulfill({ json: { ranking: [film(1, long), film(2, wordy)], unsorted: [{ id: 3, title: long, year: 1999, posterPath: null, imdbId: "tt0000001", skipped: false }], taste: [] } }),
   );
   await page.goto("/my-films");
   await expect(rows(page)).toHaveCount(2);
   await expectNoSidewaysScroll(page);
-  for (const row of await rows(page).all()) {
+  for (const row of await lines(page).all()) {
     expect((await row.boundingBox())!.height).toBeLessThanOrEqual(80);
     const [scrollW, clientW] = await row.evaluate((el) => [el.scrollWidth, el.clientWidth]);
     expect(scrollW).toBeLessThanOrEqual(clientW);

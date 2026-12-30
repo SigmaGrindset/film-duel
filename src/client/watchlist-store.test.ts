@@ -7,7 +7,7 @@ import { createSaveQueue } from "./save-queue";
 import { createWatchlistStore } from "./watchlist-store";
 
 const card = (id: number, extra: Partial<WatchlistCard> = {}): WatchlistCard => ({
-  id, title: `Film ${id}`, year: 2000, posterPath: null, runtime: 100, genres: ["Drama"], imdbRating: 7.5, premise: "A story.", matches: [],
+  id, title: `Film ${id}`, year: 2000, posterPath: null, runtime: 100, genres: ["Drama"], imdbId: null, imdbRating: 7.5, premise: "A story.", matches: [],
   addedAt: new Date(Date.UTC(2026, 0, 30 - id)).toISOString(), score: 0, ...extra,
 });
 

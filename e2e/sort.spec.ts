@@ -78,6 +78,32 @@ test("a film's own tap is what is saved", async ({ page }) => {
     .toEqual(places);
 });
 
+test("the keys 1, 2, 3, S and Z do what the buttons do", async ({ page }) => {
+  await freshOwner(page);
+  const [a, b, c, d] = await firstFilms(4);
+  await expect(page.getByText("0/210")).toBeVisible();
+  const first = await heading(page).innerText();
+  for (const key of ["1", "2", "3", "s"]) {
+    await afterNewFilm(page);
+    await page.keyboard.press(key);
+  }
+  await expect(page.getByText("3/210")).toBeVisible();
+  const taps = async () =>
+    (await getPool().query("select film_id, tap, skipped from library where owner_email = $1 and (state = 'sorted' or skipped)", [owner()])).rows
+      .map((r) => `${r.film_id} ${r.skipped ? "skip" : r.tap}`)
+      .sort();
+  await expect.poll(taps).toEqual([`${a} meh`, `${b} liked`, `${c} loved`, `${d} skip`].sort());
+  for (let n = 0; n < 4; n++) {
+    await afterNewFilm(page);
+    await page.keyboard.press("z");
+  }
+  await expect(heading(page)).toHaveText(first);
+  await expect(page.getByText("0/210")).toBeVisible();
+  // The screen has no rating to sway the answer, and no way to one.
+  await expect(page.locator("body")).not.toContainText("IMDb");
+  await expect(page.locator('a[href*="imdb"]')).toHaveCount(0);
+});
+
 test("two quick taps sort one film", async ({ page }) => {
   await freshOwner(page);
   const first = await heading(page).innerText();

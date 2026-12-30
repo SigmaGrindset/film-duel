@@ -1,6 +1,5 @@
 import type { MetadataRoute } from "next";
-
-const colour = "#0a0a0d";
+import { darkBar as colour } from "@/client/theme";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {

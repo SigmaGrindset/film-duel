@@ -3,7 +3,7 @@ import type { Card } from "@/taste/types";
 import { createForYouStore } from "./for-you-store";
 
 const card = (id: number, extra: Partial<Card> = {}): Card => ({
-  id, title: `Film ${id}`, year: 2000, posterPath: null, runtime: 100, genres: ["Drama"], imdbRating: 7.5, premise: "A story.", matches: ["Fav"], ...extra,
+  id, title: `Film ${id}`, year: 2000, posterPath: null, runtime: 100, genres: ["Drama"], imdbId: null, imdbRating: 7.5, premise: "A story.", matches: ["Fav"], ...extra,
 });
 const cardsOf = (n: number) => Array.from({ length: n }, (_, i) => card(i + 1));
 

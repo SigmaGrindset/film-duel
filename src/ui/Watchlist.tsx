@@ -1,14 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useWatchlist } from "@/client/use-watchlist";
 import type { Order } from "@/client/watchlist-store";
 import { AddingRow } from "./AddingRow";
-import { FilmCard } from "./FilmCard";
+import { AddLink } from "./AddLink";
+import { FilmCards } from "./FilmCards";
 import { Frame } from "./Frame";
-import { SlimRow } from "./SlimRow";
-import { TapPicker } from "./TapPicker";
+import { bringBack } from "./in-place";
+import { NoteBar, useNotes } from "./NoteBar";
 
 const orders: { order: Order; name: string }[] = [
   { order: "newest", name: "Newest" },
@@ -20,20 +20,16 @@ export function Watchlist() {
   const view = useWatchlist();
   const { items, rows, loading, loaded } = view;
   const [list, setList] = useState<HTMLElement | null>(null);
-  /** The film whose "Watched" is open. */
-  const [picking, setPicking] = useState<number | null>(null);
+  const note = useNotes(
+    items.map((i) => ({ key: String(i.card.id), title: i.card.title, gone: i.gone, notSaved: i.notSaved, canUndo: true })),
+    view.generation,
+  );
 
   // A new list starts at the top.
   useEffect(() => {
     list?.scrollTo(0, 0);
   }, [list, view.generation]);
 
-  const top = (
-    <>
-      <h1>Watchlist</h1>
-      {view.offline && <span className="offline" role="status">Offline</span>}
-    </>
-  );
   const say = (text: string, role?: "status" | "alert") => <p className="notice" role={role}>{text}</p>;
   const adding = rows.map((row) => <AddingRow key={row.id} row={row} onRetry={() => view.retryAdd(row.id)} />);
 
@@ -48,7 +44,7 @@ export function Watchlist() {
         </button>
       </div>
     );
-  } else if (items.length === 0 && rows.length === 0) {
+  } else if (items.every((i) => i.gone) && rows.length === 0) {
     page = (
       <div className="notice">
         <p className="lead">Your watchlist is empty</p>
@@ -57,68 +53,43 @@ export function Watchlist() {
     );
   } else {
     page = (
-      <ul className="films">
+      <FilmCards
+        items={items}
+        list={list}
+        actions={[{ name: "Watched", primary: true }, { name: "Remove", act: view.remove }]}
+        onSeen={view.seen}
+        onHidePremise={view.hidePremise}
+        onShowPremise={view.showPremise}
+      >
         {adding}
-        {items.map(({ card, gone, premiseHidden, notSaved }) =>
-          gone ? (
-            <SlimRow key={card.id} text={gone} title={card.title} notSaved={notSaved} onUndo={() => view.undo(card.id)} />
-          ) : (
-            <FilmCard
-              key={card.id}
-              card={card}
-              premiseHidden={premiseHidden}
-              notSaved={notSaved}
-              onHidePremise={() => view.hidePremise(card.id)}
-              onShowPremise={() => view.showPremise(card.id)}
-            >
-              <div className="film-buttons pair-buttons">
-                <button
-                  className="primary"
-                  aria-expanded={picking === card.id}
-                  aria-label={`Watched, ${card.title}`}
-                  onClick={() => setPicking(picking === card.id ? null : card.id)}
-                >
-                  Watched
-                </button>
-                <button className="quiet" aria-label={`Remove, ${card.title}`} onClick={() => {
-                    setPicking(null);
-                    view.remove(card.id);
-                  }}>
-                  Remove
-                </button>
-              </div>
-              {picking === card.id && (
-                <TapPicker
-                  label={`How was ${card.title}?`}
-                  onPick={(place) => {
-                    setPicking(null);
-                    view.seen(card.id, place);
-                  }}
-                />
-              )}
-            </FilmCard>
-          ),
-        )}
-      </ul>
+      </FilmCards>
     );
   }
 
+  const undo = (key: string) => bringBack(list, Number(key), () => view.undo(Number(key)));
+  const canSort = view.canSort && !loading;
+
   return (
-    <Frame current="watchlist" left={top}>
-      <div className="bar">
-        {view.canSort && !loading && (
-          <div className="switch" role="group" aria-label="Order">
-            {orders.map(({ order, name }) => (
-              <button key={order} aria-pressed={view.order === order} onClick={() => view.setOrder(order)}>
-                {name}
-              </button>
-            ))}
-          </div>
-        )}
-        <Link className="quiet add-link" href="/watchlist/add">
-          Add a film
-        </Link>
-      </div>
+    <Frame
+      current="watchlist"
+      left={<h1>Watchlist</h1>}
+      note={<NoteBar note={loading ? null : note} onUndo={undo} />}
+      right={<AddLink href="/watchlist/add" />}
+    >
+      {(canSort || view.offline) && (
+        <div className="bar">
+          {canSort && (
+            <div className="switch" role="group" aria-label="Order">
+              {orders.map(({ order, name }) => (
+                <button key={order} aria-pressed={view.order === order} onClick={() => view.setOrder(order)}>
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
+          {view.offline && <span className="offline" role="status">Offline</span>}
+        </div>
+      )}
       {loading ? page : <div ref={setList} className="feed">{page}</div>}
     </Frame>
   );

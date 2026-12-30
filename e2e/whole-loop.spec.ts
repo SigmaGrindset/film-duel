@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { afterNewFilm, expect, freshOwner, halves, openTab, savedDuels, test } from "./helpers";
+import { afterNewFilm, expect, freshOwner, halves, note, openTab, savedDuels, test } from "./helpers";
 
 const answer = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -45,8 +45,9 @@ test("a first evening: sort, duel, find a film, watch it and meet it in a duel",
   await openTab(page, "Watchlist");
   const mine = page.getByRole("article", { name: title, exact: true });
   await mine.getByRole("button", { name: "Watched" }).click();
+  await afterNewFilm(page);
   await mine.getByRole("button", { name: "Loved", exact: true }).click();
-  await expect(page.getByText(`You loved ${title}`)).toBeVisible();
+  await expect(note(page)).toContainText(`You loved ${title}`);
 
   // It is Loved in the ranking of My films.
   await openTab(page, "My films");

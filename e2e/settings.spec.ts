@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { getPool } from "@/server/db";
 import { saveDuel } from "@/server/duels";
 import { type Place } from "@/server/library";
-import { expect, expectNoSidewaysScroll, freshOwner, loved, lovedFilms, openTab, owner, test } from "./helpers";
+import { expect, expectNoSidewaysScroll, freshOwner, loved, lovedFilms, note, openTab, owner, test, undo } from "./helpers";
 import { loginCookies } from "./login";
 
 const hiddenPlace: Place = { state: "hidden", tap: null, skipped: false };
@@ -39,7 +39,7 @@ test("the page: title, rating at 7.0, the two lists closed, Log out and the cred
   await expect(button(page, "Log out")).toBeVisible();
   // The order of the parts.
   const order = await page.locator(".settings > section").evaluateAll((all) => all.map((s) => s.querySelector("h2, button, p")!.textContent!.replace(/\d+$/, "")));
-  expect(order).toEqual(["Minimum IMDb rating", "Hidden films", "Films you don't rank", "Log out", "Credits"]);
+  expect(order).toEqual(["Appearance", "Minimum IMDb rating", "Films you took out", "Log out", "Credits"]);
   await expectNoSidewaysScroll(page);
 });
 
@@ -104,7 +104,7 @@ test.describe("the minimum rating", () => {
 });
 
 test.describe("Hidden films", () => {
-  test("a restored film shows a slim row with Undo at once, is no longer hidden, and is not in the list when the page is opened again; Undo hides it again", async ({ page }) => {
+  test("a restored film leaves the list with a message at once, is no longer hidden, and is not in the list when the page is opened again; Undo hides it again", async ({ page }) => {
     await settings(page, { 1: hiddenPlace, 2: hiddenPlace });
     await fold(page, "Hidden films").click();
     await expect(fold(page, "Hidden films")).toHaveAttribute("aria-expanded", "true");
@@ -113,7 +113,8 @@ test.describe("Hidden films", () => {
     await expect(first.getByText("Film 1", { exact: true })).toBeVisible();
     await expect(first.locator("img.poster, .poster").first()).toBeVisible();
     await button(page, "Restore, Film 1").click();
-    await expect(page.getByText("Film 1 may be suggested again")).toBeVisible();
+    await expect(note(page)).toContainText("Film 1 may be suggested again");
+    await expect(page.locator(".restore-row")).toHaveCount(1);
     await expect(fold(page, "Hidden films")).toContainText("1");
     await expect.poll(() => libraryRow(1)).not.toMatchObject({ state: "hidden" });
     expect(await libraryRow(2)).toMatchObject({ state: "hidden" });
@@ -129,8 +130,8 @@ test.describe("Hidden films", () => {
     await fold(page, "Hidden films").click();
     await button(page, "Restore, Film 1").click();
     await expect.poll(() => libraryRow(1)).not.toMatchObject({ state: "hidden" });
-    await expect(fold(page, "Hidden films")).toContainText("0");
-    await button(page, "Undo, Film 1").click();
+    await expect(page.getByText("No hidden films", { exact: true })).toBeVisible();
+    await undo(page).click();
     await expect(fold(page, "Hidden films")).toContainText("1");
     await expect(page.locator(".restore-row")).toHaveCount(1);
     await expect.poll(() => libraryRow(1)).toMatchObject({ state: "hidden" });
@@ -161,10 +162,10 @@ test.describe("Films you don't rank", () => {
     await expect(rows.filter({ hasText: "Film 2" }).getByText("Meh", { exact: true })).toBeVisible();
     await expect(rows.filter({ hasText: "Film 3" }).getByText("Liked", { exact: true })).toBeVisible();
     await button(page, "Restore, Film 2").click();
-    await expect(page.getByText("Film 2 is in your ranking again")).toBeVisible();
+    await expect(note(page)).toContainText("Film 2 is in your ranking again");
     await expect(fold(page, "Films you don't rank")).toContainText("2");
     await expect.poll(() => libraryRow(2)).toMatchObject({ state: "sorted", tap: "meh" });
-    await button(page, "Undo, Film 2").click();
+    await undo(page).click();
     await expect(fold(page, "Films you don't rank")).toContainText("3");
     await expect.poll(() => libraryRow(2)).toMatchObject({ state: "unranked", tap: "meh" });
   });
