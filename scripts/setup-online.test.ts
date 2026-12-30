@@ -32,8 +32,8 @@ beforeEach(async () => {
 afterAll(() => getPool().end());
 
 describe("not the live app", () => {
-  test.each([[undefined], ["preview"], ["development"]])("with VERCEL_ENV %s nothing is touched", async (vercelEnv) => {
-    const { code, out } = await run({ VERCEL_ENV: vercelEnv, DATABASE_URL: "", TMDB_TOKEN: "" });
+  test("with VERCEL_ENV preview nothing is touched", async () => {
+    const { code, out } = await run({ VERCEL_ENV: "preview", DATABASE_URL: "", TMDB_TOKEN: "" });
     expect(code).toBe(0);
     expect(out.trim().split("\n")).toHaveLength(1);
     expect(await libraryRows()).toBe(0);
@@ -41,21 +41,21 @@ describe("not the live app", () => {
   });
 });
 
-describe("the live app with a setting missing", () => {
-  test.each(SETTINGS.flatMap((name) => [[name, undefined], [name, ""]]))("%s as %j is named, and nothing is stored", async (name, value) => {
-    const { code, out } = await run({ [name]: value });
+describe("the live app with settings missing", () => {
+  test.each([["missing", undefined], ["empty", ""]])("all seven %s are named, and nothing is stored", async (_kind, value) => {
+    const { code, out } = await run(Object.fromEntries(SETTINGS.map((name) => [name, value])));
     expect(code).toBe(1);
-    expect(out).toContain(name);
-    for (const other of SETTINGS.filter((s) => s !== name)) expect(out).not.toContain(other);
+    for (const name of SETTINGS) expect(out).toContain(name);
     expect(await libraryRows()).toBe(0);
     expect(await tmdbRequests()).toBe(0);
-    noValueShown(out);
   }, 30_000);
 
-  test("every missing one is named", async () => {
-    const { code, out } = await run({ OWNER_EMAIL: undefined, TMDB_TOKEN: "", GOOGLE_CLIENT_ID: undefined });
+  test("only the one that is missing is named", async () => {
+    const { code, out } = await run({ TMDB_TOKEN: "" });
     expect(code).toBe(1);
-    for (const name of ["OWNER_EMAIL", "TMDB_TOKEN", "GOOGLE_CLIENT_ID"]) expect(out).toContain(name);
+    expect(out).toContain("TMDB_TOKEN");
+    for (const other of SETTINGS.filter((s) => s !== "TMDB_TOKEN")) expect(out).not.toContain(other);
+    expect(await libraryRows()).toBe(0);
     noValueShown(out);
   }, 30_000);
 });

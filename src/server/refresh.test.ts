@@ -417,6 +417,25 @@ describe("the daily run", () => {
     expect(await exists("films", 7002)).toBe(true);
   });
 
+  test("the ratings come first, before anything from TMDB", async () => {
+    await start();
+    await stored([5]);
+    await keep(5);
+    const real = globalThis.fetch;
+    const urls: string[] = [];
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      urls.push(new URL(String(input)).pathname);
+      return real(input, init);
+    });
+    try {
+      await daily();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(urls[0]).toBe(new URL(process.env.IMDB_RATINGS_URL!).pathname);
+    expect(urls.some((u) => u.startsWith("/3/"))).toBe(true);
+  });
+
   test("every rating is updated, also of films looked up before", async () => {
     await stored([5]);
     await keep(5);
