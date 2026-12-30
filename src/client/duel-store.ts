@@ -174,6 +174,16 @@ export function createDuelStore({ storage = browserStorage, listen }: Deps = {})
       set({ pairs: [last.pair, ...view.pairs] });
       getOutbox().add({ type: "undo", id: last.id });
     },
+    /** A film left the ranking in My films: pairs with it go, also the one on screen, and answers with it can't be undone. */
+    forget(id: number) {
+      const has = (pair: Pair) => pair.some((f) => f.id === id);
+      const before = history.length;
+      for (let at = history.length - 1; at >= 0; at--) if (has(history[at].pair)) history.splice(at, 1);
+      if (history.length === before && !view.pairs.some(has)) return;
+      set({ pairs: view.pairs.filter((pair) => !has(pair)) });
+      // Not on screen now: the next time the tab shows it asks again.
+      void topUp();
+    },
     /** Sends what waits, when the Duel tab shows (also when it shows the quick sort). */
     flush: () => getOutbox().flush(),
   };

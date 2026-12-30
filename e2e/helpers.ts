@@ -137,12 +137,12 @@ export async function noMinimumRating() {
 /**
  * Taps a tab and waits until that tab's page is the one on screen. Next.js keeps the page that was left alive but
  * hidden, and every page has its own tabs, so a tap that comes right after can find the link of the old page just
- * before it is hidden, and Playwright then waits on a link nobody can see. From /watchlist/add the Watchlist tab is
+ * before it is hidden, and Playwright then waits on a link nobody can see. From an add page its tab is
  * marked already, so there the end of the add page decides.
  */
 export async function openTab(page: Page, name: "Duel" | "For you" | "Watchlist" | "My films") {
   const tabs = page.getByRole("navigation", { name: "Tabs" });
-  const fromAdd = new URL(page.url()).pathname === "/watchlist/add";
+  const fromAdd = ["/watchlist/add", "/my-films/add"].includes(new URL(page.url()).pathname);
   await tabs.getByRole("link", { name, exact: true }).click();
   await expect(tabs.getByRole("link", { name, exact: true })).toHaveAttribute("aria-current", "page");
   if (fromAdd) await expect(page.getByRole("heading", { level: 1, name: "Add a film" })).toHaveCount(0);

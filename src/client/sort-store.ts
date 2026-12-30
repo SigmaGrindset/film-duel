@@ -1,6 +1,7 @@
 import type { FilmTile, SortState } from "@/taste/types";
 import { ApiError, call, Offline } from "./api";
-import { createSaveQueue } from "./save-queue";
+import { readWhenIdle } from "./film-changes";
+import { createSaveQueue, pageQueue, type SaveQueue } from "./save-queue";
 import { answer, placeFor, settle, takeBack, unsortedPlace, type Choice, type Entry, type Sort } from "./sort-state";
 
 export type View = { sort: Sort | null; loadFailed: "offline" | "error" | null; notSaved: boolean; starting: boolean };
@@ -9,21 +10,22 @@ export const emptyView: View = { sort: null, loadFailed: null, notSaved: false, 
 
 /** The browser is already on its way to the login, so the screen should stay quiet. */
 const leaving = (error: unknown) => error instanceof ApiError && error.leaving;
+/** Whether the save that leaves dueling worked, did not, or the browser is on its way to the login. */
+export type Left = "saved" | "failed" | "left";
 
 const save = (filmId: number, place: object) => call(`/api/library/${filmId}`, { method: "PUT", body: place });
 
 /**
  * The quick sort's data. It loads when the screen shows (again each time it is shown again), answers at once and saves
- * in the background. A film whose saves failed goes back to where the server last accepted it, with the counts.
+ * in the background through `queue`, which the other screens' saves share. A film whose saves failed goes back to where
+ * the server last accepted it, with the counts.
  */
-export function createSortStore() {
+export function createSortStore(queue: SaveQueue = createSaveQueue(() => {})) {
   let view = emptyView;
   const listeners = new Set<() => void>();
   let shown = false;
   /** Counts answers, so a load can tell that one was made while it waited. */
   let answers = 0;
-  /** A load was thrown away because saves were running, so it must be done again when they finish. */
-  let behind = false;
   /** Counts loads, so only the newest one may apply. */
   let loads = 0;
   /** Answers made so far, to keep the Undo history in order. */
@@ -32,10 +34,6 @@ export function createSortStore() {
   const accepted = new Map<number, Entry | null>();
   const waiting = new Map<number, number>();
 
-  const queue = createSaveQueue(() => {
-    if (behind && shown) void load();
-  });
-
   function set(patch: Partial<View>) {
     view = { ...view, ...patch };
     listeners.forEach((listener) => listener());
@@ -43,20 +41,15 @@ export function createSortStore() {
   const current = () => view.sort!;
 
   async function load(): Promise<void> {
-    behind = false;
-    const started = answers;
     const mine = ++loads;
-    const saving = queue.pending() > 0;
     try {
-      const fresh = await call<SortState>("/api/sort");
-      if (!shown || mine !== loads) return;
-      // This answer may have been read before taps that are still being saved, so it must not replace them.
-      if (saving || queue.pending() > 0 || answers !== started) {
-        if (queue.pending() === 0) await load();
-        else behind = true;
-        return;
-      }
-      set({ sort: { ...fresh, history: view.sort?.history ?? [] }, loadFailed: null });
+      // Saves of this and the other screens come first, and a tap made while reading means reading again.
+      const fresh = await readWhenIdle(queue, { count: () => answers }, () => shown && mine === loads, () => call<SortState>("/api/sort"));
+      if (!fresh) return;
+      // A film that is in the queue again was put back by another screen: Undo must not take it back a second time.
+      const queued = new Set(fresh.queue.map((f) => f.id));
+      const history = (view.sort?.history ?? []).filter((e) => !queued.has(e.film.id));
+      set({ sort: { ...fresh, history }, loadFailed: null });
     } catch (error) {
       // Keep what is on screen when only a refresh failed.
       if (shown && mine === loads && !view.sort && !leaving(error)) set({ loadFailed: error instanceof Offline ? "offline" : "error" });
@@ -120,6 +113,24 @@ export function createSortStore() {
       set({ sort: takeBack(view.sort, entry), notSaved: false });
       send(entry.film, entry, null, unsortedPlace);
     },
+    /** Another screen changed the film: it is no longer in the Undo history nor in the queue held here. */
+    forget(id: number) {
+      const sort = view.sort;
+      if (!sort || !(sort.history.some((e) => e.film.id === id) || sort.queue.some((f) => f.id === id))) return;
+      set({ sort: { ...sort, history: sort.history.filter((e) => e.film.id !== id), queue: sort.queue.filter((f) => f.id !== id) } });
+    },
+    /** "Continue sorting" in My films: saves that dueling is off, and knows it before the page changes. */
+    async stopDueling(): Promise<Left> {
+      try {
+        await call("/api/sort", { method: "PUT", body: { dueling: false } });
+      } catch (error) {
+        return leaving(error) ? "left" : "failed";
+      }
+      // A read on its way may have been answered before the save.
+      loads++;
+      if (view.sort) set({ sort: { ...view.sort, dueling: false } });
+      return "saved";
+    },
     async startDueling() {
       set({ starting: true, notSaved: false });
       try {
@@ -132,5 +143,5 @@ export function createSortStore() {
   };
 }
 
-/** One store for the whole page load, so saves that are running, the Undo history and a failure survive leaving the tab. Making it loads nothing. */
-export const sortStore = createSortStore();
+/** One store for the whole page load, sharing the page's save queue, so saves that are running, the Undo history and a failure survive leaving the tab. Making it loads nothing. */
+export const sortStore = createSortStore(pageQueue);
