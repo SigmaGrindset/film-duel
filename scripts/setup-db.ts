@@ -34,7 +34,6 @@ export async function setupDb(ownerEmail: string): Promise<{ notFound: string[] 
   const notFound = todo.filter((_, i) => ids[i] === null).map((w) => `${w.title} (${w.year})`);
   const found = ids.filter((id): id is number => id !== null);
 
-
   await pool.query(
     `insert into library (owner_email, film_id, state)
      select $1, id, 'unsorted' from films where imdb_id = any($2) or id = any($3)

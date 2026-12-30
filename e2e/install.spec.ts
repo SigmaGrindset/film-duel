@@ -47,7 +47,7 @@ test("the offline page needs no login and is kept out of search", async ({ page 
   await page.goto("/offline");
   await expect(offlineHeading(page)).toBeVisible();
   await expect(page.getByText("Film Duel needs a connection. Duel answers you already gave are kept on this phone and sent when you're back online.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Try again" })).toHaveAttribute("href", "/");
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Log in/ })).toHaveCount(0);
   await expect(page.locator("meta[name=robots]")).toHaveAttribute("content", /noindex/);
 });
@@ -62,7 +62,7 @@ test("with no connection, any page of the app opens the offline page with its st
     const look = await page.evaluate(() => ({
       background: getComputedStyle(document.body).backgroundColor,
       heading: parseFloat(getComputedStyle(document.querySelector("h1")!).fontSize),
-      button: getComputedStyle(document.querySelector("a.primary")!).backgroundColor,
+      button: getComputedStyle(document.querySelector("button.primary")!).backgroundColor,
     }));
     expect(look.background).toBe("rgb(10, 10, 13)");
     expect(look.heading).toBeGreaterThan(60);
@@ -75,10 +75,15 @@ test("Try again stays while there is no connection, and the page goes to / by it
   await context.setOffline(true);
   await page.goto("/watchlist");
   await expect(offlineHeading(page)).toBeVisible();
-  await page.getByRole("link", { name: "Try again" }).click();
-  await expect(offlineHeading(page)).toBeVisible();
-  await page.waitForTimeout(1000);
-  expect(new URL(page.url()).pathname).toBe("/offline");
+  const pages = await page.evaluate(() => history.length);
+  for (let i = 0; i < 3; i++) {
+    await page.getByRole("button", { name: "Try again" }).click();
+    await page.waitForTimeout(700);
+    await expect(offlineHeading(page)).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/offline");
+  }
+  // However often it was tapped, there is one offline page to replace.
+  expect(await page.evaluate(() => history.length)).toBe(pages);
   await context.setOffline(false);
   await page.waitForURL((url) => url.pathname === "/");
   await expect(offlineHeading(page)).toHaveCount(0);
@@ -90,7 +95,7 @@ test("Try again stays while there is no connection, and the page goes to / by it
 test("Try again opens / when there is a connection", async ({ page }) => {
   await visited(page);
   await page.goto("/offline");
-  await page.getByRole("link", { name: "Try again" }).click();
+  await page.getByRole("button", { name: "Try again" }).click();
   await page.waitForURL((url) => url.pathname === "/");
   await expect(offlineHeading(page)).toHaveCount(0);
 });
