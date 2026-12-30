@@ -1,16 +1,17 @@
 import { createServer } from "node:http";
-import { afterAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { fake } from "../../scripts/fake-services";
 import { directorPointers, shortlist, suggest, type Candidate, type Pointer } from "@/taste/suggest";
 import { getPool } from "./db";
-import { saveBriefs } from "./films";
+import { saveBriefs, saveDetails } from "./films";
 import { ImdbDown } from "./imdb";
 import { loadRanked, setPlace, type Place } from "./library";
-import { doStep, fillIn } from "./refresh";
+import { daily, doStep, fillIn } from "./refresh";
 import { loadSuggestions, whatIsMissing } from "./suggestions";
 import { emptyTables, film } from "./test-helpers";
 import { TmdbDown } from "./tmdb";
 import type { Tap } from "@/taste/types";
+import type { FilmDetails } from "./tmdb";
 
 const me = process.env.OWNER_EMAIL!;
 const sorted = (tap: Tap): Place => ({ state: "sorted", tap, skipped: false });
@@ -315,5 +316,173 @@ describe("the cards", () => {
     await fillIn(me);
     expect((await loadSuggestions(me)).complete).toBe(true);
     expect((await sql("select count(*)::int n from recommendations where from_film = 1"))[0].n).toBe(0);
+  });
+});
+
+describe("the daily run", () => {
+  const other = "b-owner@example.com";
+  const first = "a-owner@example.com";
+  const logged = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((call) => call.join(" ")).join("\n");
+  /** Details stored long ago for films nobody needs, so only the parts under test touch them. */
+  const stored = async (ids: number[], more: Partial<FilmDetails> = {}) => {
+    for (const n of ids) await saveDetails(film(n, more));
+  };
+  const keep = (n: number, email = me) => setPlace(email, n, { state: "none", tap: null, skipped: false });
+  const exists = async (table: "films" | "directors", id: number) => (await sql(`select 1 from ${table} where id = $1`, [id])).length === 1;
+  const ageOf = (ids: number[], days: number) => sql("update films set detailed_at = now() - make_interval(days => $2) where id = any($1)", [ids, days]);
+
+  test("every owner's suggestions are filled in", async () => {
+    for (const [email, loved] of [[first, [150, 151, 152, 153, 162]], [other, [1, 2, 3, 4, 5]]] as const) {
+      await saveBriefs(loved.map((n) => film(n)));
+      for (const n of loved) await setPlace(email, n, sorted("loved"));
+    }
+    await daily();
+    expect((await loadSuggestions(first)).complete).toBe(true);
+    expect((await loadSuggestions(other)).complete).toBe(true);
+  });
+
+  test("one owner failing does not stop the next, and the run still fails, without the email in the log", async () => {
+    for (const [email, loved] of [[first, [150, 151, 152, 153, 162]], [other, [1, 2, 3, 4, 5]]] as const) {
+      await saveBriefs(loved.map((n) => film(n)));
+      for (const n of loved) await setPlace(email, n, sorted("loved"));
+    }
+    // TMDB fails for the first owner's film 150 only.
+    const real = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+      new URL(String(input)).pathname.endsWith("/3/movie/150") ? Promise.reject(new TypeError("down")) : real(input, init));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(daily()).rejects.toThrow(/suggestions/);
+      expect(logged(log)).toMatch(/suggestions/);
+      expect(logged(log)).not.toContain("owner@example.com");
+    } finally {
+      spy.mockRestore();
+      log.mockRestore();
+    }
+    expect((await loadSuggestions(first)).complete).toBe(false);
+    expect((await loadSuggestions(other)).complete).toBe(true);
+  });
+
+  test("films whose details are over 90 days old are fetched again, at most 200, oldest first", async () => {
+    const ids = Array.from({ length: 250 }, (_, i) => 3001 + i);
+    await stored(ids, { title: "old" });
+    await stored([3500], { title: "recent" });
+    await sql("update films set detailed_at = now() - make_interval(days => 100 + id - 3001) where id between 3001 and 3250");
+    await ageOf([3500], 89);
+    for (const n of [...ids, 3500]) await keep(n);
+    await daily();
+    const stale = (await sql("select id from films where title = 'old' order by id")).map((r) => r.id);
+    expect(stale).toEqual(ids.slice(0, 50)); // the 50 youngest of the old ones wait for tomorrow
+    expect((await sql("select title from films where id = 3500"))[0].title).toBe("recent");
+    expect(await requests()).toBe(200);
+  });
+
+  test("a film TMDB no longer knows keeps its data and counts as looked up", async () => {
+    await stored([9999999], { title: "Gone" });
+    await ageOf([9999999], 120);
+    await keep(9999999);
+    await daily();
+    expect(await sql("select title, detailed_at > now() - interval '1 day' as fresh from films where id = 9999999")).toEqual([{ title: "Gone", fresh: true }]);
+  });
+
+  test("films nothing needs are deleted, and the directors left without a film", async () => {
+    await stored([7001], { directors: [{ id: 802, name: "Alone" }] });
+    await stored([7005], { directors: [{ id: 801, name: "Shared" }] });
+    await keep(7005);
+    await daily();
+    expect(await exists("films", 7001)).toBe(false);
+    expect(await exists("directors", 802)).toBe(false);
+    expect(await exists("films", 7005)).toBe(true);
+    expect(await exists("directors", 801)).toBe(true);
+  });
+
+  test.each([
+    ["it is in a library with state none", async () => keep(7002)],
+    ["it is in a library as watched", () => setPlace(me, 7002, sorted("meh"))],
+    ["a film in a library recommends it", async () => {
+      await saveDetails(film(7010));
+      await keep(7010);
+      await sql("insert into recommendations (from_film, to_film) values (7010, 7002)");
+    }],
+    ["a director of a film in a library made it", async () => {
+      await saveDetails(film(7011, { directors: [{ id: 801, name: "Shared" }] }));
+      await keep(7011);
+      await sql("insert into directed (director_id, film_id) values (801, 7002)");
+    }],
+    ["its premise is hidden", async () => { await sql("insert into hidden_premises (owner_email, film_id) values ($1, 7002)", [me]); }],
+  ])("a film is kept when %s", async (_reason, arrange) => {
+    await stored([7002]);
+    await arrange();
+    await daily();
+    expect(await exists("films", 7002)).toBe(true);
+  });
+
+  test("every rating is updated, also of films looked up before", async () => {
+    await stored([5]);
+    await keep(5);
+    await sql("update films set imdb_rating = 1.0, imdb_votes = 1, rating_checked_at = now() - interval '5 days' where id = 5");
+    await daily();
+    expect(await sql("select imdb_rating, imdb_votes from films where id = 5")).toEqual([{ imdb_rating: 5.5, imdb_votes: 10005 }]);
+  });
+
+  test("with TMDB down the ratings are still updated, nothing is lost and the run fails naming TMDB's parts", async () => {
+    await start();
+    await stored([5]);
+    await stored([7003], { directors: [{ id: 803, name: "Nobody" }] });
+    await keep(5);
+    await ageOf([5], 100);
+    await sql("update films set imdb_rating = 1.0 where id = 5");
+    await fake({ down: true });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const error = await daily().catch((e) => e);
+      expect(error.message).toMatch(/suggestions/);
+      expect(error.message).toMatch(/details/);
+      expect(error.message).not.toMatch(/ratings|cleaning/);
+    } finally {
+      log.mockRestore();
+    }
+    expect((await sql("select imdb_rating from films where id = 5"))[0].imdb_rating).toBe(5.5);
+    expect(await exists("films", 7003)).toBe(false); // the cleaning still ran
+    expect((await sql("select count(*)::int n from library"))[0].n).toBe(6);
+  });
+
+  test("with the IMDb file broken old ratings stay and everything from TMDB is done", async () => {
+    await start();
+    await stored([5]);
+    await stored([7003], { directors: [{ id: 803, name: "Nobody" }] });
+    await keep(5);
+    await ageOf([5], 100);
+    await sql("update films set imdb_rating = 1.0, title = 'old' where id = 5");
+    await fake({ badRatings: true });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(daily()).rejects.toThrow(/ratings/);
+    } finally {
+      log.mockRestore();
+    }
+    expect(await sql("select imdb_rating, title from films where id = 5")).toEqual([{ imdb_rating: 1, title: "Film 5" }]);
+    expect(await whatIsMissing(me)).toEqual({ kind: "ratings" }); // all the rest was stored
+    expect(await exists("films", 7003)).toBe(false);
+  });
+
+  test("a second run right after the first changes nothing and does not fail", async () => {
+    await start();
+    await stored([5]);
+    await stored([7003], { directors: [{ id: 803, name: "Nobody" }] });
+    await keep(5);
+    await ageOf([5], 100);
+    await daily();
+    const snapshot = async () => ({
+      films: await sql("select id, title, imdb_rating, imdb_votes, detailed_at, recommended_at from films order by id"),
+      directors: await sql("select id, films_at from directors order by id"),
+      links: await sql("select 'r' k, from_film a, to_film b from recommendations union all select 'd', director_id, film_id from directed order by 1, 2, 3"),
+      library: await sql("select * from library order by owner_email, film_id"),
+    });
+    const before = await snapshot();
+    await fake({});
+    await daily();
+    expect(await snapshot()).toEqual(before);
+    expect(await requests()).toBe(0);
   });
 });

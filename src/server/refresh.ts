@@ -1,3 +1,4 @@
+import { getPool } from "./db";
 import { inBatches, directedBy, filmDetails, recommendations, TmdbDown, TmdbNotFound, type FilmBrief } from "./tmdb";
 import { markDetailed, replaceFilmography, replaceRecommendations, saveBriefs, saveDetails, updateRatings } from "./films";
 import { whatIsMissing, type Step } from "./suggestions";
@@ -60,4 +61,59 @@ export async function fillIn(email: string): Promise<void> {
     before = now;
     await doStep(step);
   }
+}
+
+const REFETCH_AFTER_DAYS = 90;
+const REFETCH_AT_MOST = 200;
+
+/** Deletes films nobody needs and then the directors left without a film. */
+async function deleteUnneeded(): Promise<void> {
+  const pool = getPool();
+  await pool.query(
+    `with needed as (
+       select film_id from library
+       union select to_film from recommendations
+       union select film_id from hidden_premises
+       union select film_a from duels
+       union select film_b from duels
+       union select film_id from directed where director_id in
+         (select d.director_id from directed d join library l on l.film_id = d.film_id)
+     )
+     delete from films where id not in (select film_id from needed)`,
+  );
+  await pool.query("delete from directors where id not in (select director_id from directed)");
+}
+
+/** Fetches again the details that are over 90 days old, 200 films a day at most, the oldest first. */
+async function refetchOldDetails(): Promise<void> {
+  const { rows } = await getPool().query<{ id: number }>(
+    `select id from films where detailed_at < now() - make_interval(days => $1) order by detailed_at limit $2`,
+    [REFETCH_AFTER_DAYS, REFETCH_AT_MOST],
+  );
+  if (rows.length > 0) await doStep({ kind: "details", ids: rows.map((r) => r.id) });
+}
+
+/**
+ * The daily run: ratings first, because the rest may use up the time; then every owner's suggestions, the cleaning, and old details.
+ * Each part runs even when another failed, and it is safe to run again. If anything failed it throws at the end, naming the parts.
+ * Failures are logged without the owner's email.
+ */
+export async function daily(): Promise<void> {
+  const failed: string[] = [];
+  const attempt = async (part: string, work: () => Promise<void>) => {
+    try {
+      await work();
+    } catch (error) {
+      console.error(`The daily run failed in ${part}:`, error instanceof Error ? error.message : String(error));
+      if (!failed.includes(part)) failed.push(part);
+    }
+  };
+  await attempt("ratings", () => updateRatings("all"));
+  await attempt("suggestions", async () => {
+    const { rows } = await getPool().query<{ owner_email: string }>("select distinct owner_email from library order by owner_email");
+    for (const { owner_email } of rows) await attempt("suggestions", () => fillIn(owner_email));
+  });
+  await attempt("cleaning", deleteUnneeded);
+  await attempt("details", refetchOldDetails);
+  if (failed.length > 0) throw new Error(`The daily run failed in: ${failed.join(", ")}`);
 }

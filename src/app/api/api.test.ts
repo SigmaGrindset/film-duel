@@ -9,6 +9,7 @@ import { loadRanked, place, setPlace, type Place } from "@/server/library";
 import { visitor } from "@/server/owner";
 import { emptyTables, film } from "@/server/test-helpers";
 import { loginCookies } from "../../../e2e/login";
+import * as daily from "./daily/route";
 import * as duels from "./duels/route";
 import * as duel from "./duels/[id]/route";
 import * as library from "./library/[filmId]/route";
@@ -1077,5 +1078,31 @@ describe("my films and settings", () => {
       await putSettings(as.owner, { minRating: 7 });
       expect((await cards()).map((c) => c.id)).toEqual(usual.map((c) => c.id));
     });
+  });
+});
+
+describe("the daily route", () => {
+  const scheduler = {
+    "ce-specversion": "1.0", "ce-type": "com.vercel.schedule.v1beta", "ce-source": "vercel", "ce-id": "run-1",
+    "ce-vssscheduledat": "2026-12-30T05:00:00Z", "ce-vssscheduleid": "sched-1", "ce-vssschedulename": "daily-films",
+    "ce-vssnamespace": "film-duel", "ce-vssschedulesource": "vercel.json", "ce-vssexpression": "0 5 * * *",
+  };
+  const post = (headers: Record<string, string>) => daily.POST(new Request("http://localhost:3100/api/daily", { method: "POST", headers }));
+  const filmThere = async () => (await getPool().query("select 1 from films where id = 1")).rowCount === 1;
+
+  test("it may run for 5 minutes and answers no GET", () => {
+    expect(daily.maxDuration).toBe(300);
+    expect("GET" in daily).toBe(false);
+  });
+
+  test("without the scheduler's headers it gets 400 and runs nothing", async () => {
+    expect((await post({})).status).toBe(400);
+    expect((await post({ ...scheduler, "ce-vssschedulename": "" })).status).toBe(400);
+    expect(await filmThere()).toBe(true);
+  });
+
+  test("with them it runs the job", async () => {
+    expect((await post(scheduler)).status).toBe(200);
+    expect(await filmThere()).toBe(false); // film 1 is in nobody's library
   });
 });
