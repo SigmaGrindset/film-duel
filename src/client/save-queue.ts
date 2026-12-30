@@ -27,3 +27,7 @@ export function createSaveQueue(onIdle: () => void) {
     },
   };
 }
+
+/** The one queue the real For you and Watchlist stores share, so a film added in one is saved before the other reads its list. */
+export const pageQueue = createSaveQueue(() => {});
+export type SaveQueue = ReturnType<typeof createSaveQueue>;

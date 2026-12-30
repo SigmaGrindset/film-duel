@@ -1,10 +1,10 @@
 import { Door } from "@/ui/Door";
-import { Frame } from "@/ui/Frame";
+import { Watchlist } from "@/ui/Watchlist";
 
 export default function Page() {
   return (
     <Door tab="watchlist">
-      <Frame current="watchlist" left={<h1>Watchlist</h1>} />
+      <Watchlist />
     </Door>
   );
 }

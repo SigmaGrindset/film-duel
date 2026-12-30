@@ -1,0 +1,314 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { WatchlistCard } from "@/server/watchlist";
+import { createAddStore } from "./add-store";
+import { stubFetch, type Request } from "./fake-fetch";
+import { createForYouStore } from "./for-you-store";
+import { createSaveQueue } from "./save-queue";
+import { createWatchlistStore } from "./watchlist-store";
+
+const card = (id: number, extra: Partial<WatchlistCard> = {}): WatchlistCard => ({
+  id, title: `Film ${id}`, year: 2000, posterPath: null, runtime: 100, genres: ["Drama"], imdbRating: 7.5, premise: "A story.", matches: [],
+  addedAt: new Date(Date.UTC(2026, 0, 30 - id)).toISOString(), score: 0, ...extra,
+});
+
+/** What the pretend server holds, and what it was asked. */
+let server: { cards: WatchlistCard[] };
+let requests: Request[];
+let gets: number;
+let getFails: "offline" | "error" | null;
+/** The next list read waits for the test to answer it. */
+let hold: boolean;
+
+beforeEach(() => {
+  server = { cards: [card(1), card(2), card(3)] };
+  gets = 0;
+  getFails = null;
+  hold = false;
+  requests = stubFetch(({ method, path }) => {
+    if (method !== "GET") return undefined;
+    if (path === "/api/suggestions") return Response.json({ cards: [card(1)], loved: 8, complete: true });
+    gets++;
+    if (hold) return undefined;
+    if (getFails === "offline") throw new TypeError("offline");
+    if (getFails === "error") return new Response(null, { status: 500 });
+    return Response.json(structuredClone(server));
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+type Store = ReturnType<typeof createWatchlistStore>;
+const puts = () => requests.filter((r) => r.method === "PUT");
+async function opened(queue = createSaveQueue(() => {}), adds = createAddStore()) {
+  const store = createWatchlistStore(queue, adds);
+  store.show();
+  await vi.waitFor(() => expect(store.getView().loaded).toBe(true));
+  return { store, queue, adds };
+}
+const ids = (store: Store) => store.getView().items.map((i) => i.card.id);
+const item = (store: Store, id: number) => store.getView().items.find((i) => i.card.id === id)!;
+
+const watchlist = { state: "watchlist", tap: null, skipped: false };
+const none = { state: "none", tap: null, skipped: false };
+const loved = { state: "sorted", tap: "loved", skipped: false };
+
+describe("opening", () => {
+  test("it shows loading until the list is there, then the list as the server gave it", async () => {
+    const store = createWatchlistStore(createSaveQueue(() => {}), createAddStore());
+    expect(store.getView()).toMatchObject({ loading: true, loaded: false });
+    store.show();
+    await vi.waitFor(() => expect(store.getView().loaded).toBe(true));
+    expect(store.getView()).toMatchObject({ loading: false, loadFailed: null, offline: false });
+    expect(ids(store)).toEqual([1, 2, 3]);
+  });
+
+  test("opening again is loading at once, never the old list first", async () => {
+    const { store } = await opened();
+    store.hide();
+    expect(store.getView().loading).toBe(true);
+    server.cards = [card(7), card(8)];
+    store.show();
+    expect(store.getView().loading).toBe(true);
+    await vi.waitFor(() => expect(store.getView().loading).toBe(false));
+    expect(ids(store)).toEqual([7, 8]);
+  });
+
+  test("a failed load with no list says so, and retry loads it", async () => {
+    getFails = "offline";
+    const store = createWatchlistStore(createSaveQueue(() => {}), createAddStore());
+    store.show();
+    await vi.waitFor(() => expect(store.getView().loadFailed).toBe("offline"));
+    expect(store.getView()).toMatchObject({ loaded: false, loading: false });
+    getFails = "error";
+    store.retry();
+    await vi.waitFor(() => expect(store.getView().loadFailed).toBe("error"));
+    getFails = null;
+    store.retry();
+    await vi.waitFor(() => expect(store.getView().loaded).toBe(true));
+    expect(store.getView().loadFailed).toBeNull();
+  });
+
+  test("a failed load with an older list shows the older list as Offline", async () => {
+    const { store } = await opened();
+    store.hide();
+    getFails = "error";
+    store.show();
+    await vi.waitFor(() => expect(store.getView().offline).toBe(true));
+    expect(store.getView()).toMatchObject({ loading: false, loadFailed: null });
+    expect(ids(store)).toEqual([1, 2, 3]);
+    getFails = null;
+    store.hide();
+    store.show();
+    await vi.waitFor(() => expect(store.getView().offline).toBe(false));
+  });
+
+  test("the list is not read while a save is running, also one made in For you through the same queue", async () => {
+    const queue = createSaveQueue(() => {});
+    const forYou = createForYouStore(queue);
+    forYou.show();
+    await vi.waitFor(() => expect(forYou.getView().loaded).toBe(true));
+    forYou.watchlist(1);
+    const store = createWatchlistStore(queue, createAddStore());
+    store.show();
+    await flush();
+    await flush();
+    expect(gets).toBe(0);
+    // The server has the film when the save is done.
+    puts()[0].ok();
+    server.cards = [card(1), ...server.cards];
+    await vi.waitFor(() => expect(store.getView().loaded).toBe(true));
+    expect(ids(store)).toEqual([1, 1, 2, 3]);
+    expect(gets).toBe(1);
+  });
+
+  test("stores made by themselves do not share a queue", async () => {
+    const forYou = createForYouStore();
+    forYou.show();
+    await vi.waitFor(() => expect(forYou.getView().loaded).toBe(true));
+    forYou.watchlist(1);
+    const { store } = await opened();
+    expect(store.getView().loaded).toBe(true);
+    expect(puts()[0].done).toBe(false);
+  });
+});
+
+describe("the order", () => {
+  const scored = () => {
+    server.cards = [card(1, { score: 0.2 }), card(2, { score: 0.9 }), card(3, { score: 0.2 }), card(4, { score: 0 })];
+  };
+
+  test("the switch is for 2 or more films with a score above 0", async () => {
+    server.cards = [card(1)];
+    expect((await opened()).store.getView().canSort).toBe(false);
+    server.cards = [card(1), card(2)];
+    expect((await opened()).store.getView().canSort).toBe(false);
+    server.cards = [card(1, { score: 0.4 })];
+    expect((await opened()).store.getView().canSort).toBe(false);
+    server.cards = [card(1), card(2, { score: 0.4 })];
+    expect((await opened()).store.getView().canSort).toBe(true);
+  });
+
+  test("best match is score from high to low, equal scores newest first, and newest goes back", async () => {
+    scored();
+    const { store } = await opened();
+    expect(store.getView().order).toBe("newest");
+    expect(ids(store)).toEqual([1, 2, 3, 4]);
+    store.setOrder("best");
+    expect(store.getView().order).toBe("best");
+    expect(ids(store)).toEqual([2, 1, 3, 4]);
+    store.setOrder("newest");
+    expect(ids(store)).toEqual([1, 2, 3, 4]);
+  });
+
+  test("the choice stays when the tab is left and opened again, and the new list comes in that order", async () => {
+    scored();
+    const { store } = await opened();
+    store.setOrder("best");
+    store.hide();
+    store.show();
+    await vi.waitFor(() => expect(store.getView().loading).toBe(false));
+    expect(store.getView().order).toBe("best");
+    expect(ids(store)).toEqual([2, 1, 3, 4]);
+  });
+});
+
+describe("answers", () => {
+  test("Watched makes a slim row at once, saves the answer, and the row says what it was", async () => {
+    const { store } = await opened();
+    store.seen(2, loved as never);
+    expect(item(store, 2).gone).toBe("You loved Film 2");
+    expect(ids(store)).toEqual([1, 2, 3]);
+    await vi.waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ path: "/api/library/2", body: loved });
+  });
+
+  test("a skip says it can be sorted later", async () => {
+    const { store } = await opened();
+    store.seen(1, { state: "unsorted", tap: null, skipped: true });
+    expect(item(store, 1).gone).toBe("You've seen Film 1. Sort it later in My films");
+  });
+
+  test("Remove saves 'none' and the row says the film is off the watchlist", async () => {
+    const { store } = await opened();
+    store.remove(3);
+    expect(item(store, 3).gone).toBe("Film 3 is off your watchlist");
+    await vi.waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ path: "/api/library/3", body: none });
+  });
+
+  test("Undo brings the card back in its place, saved with undo: true", async () => {
+    const { store } = await opened();
+    store.remove(2);
+    store.undo(2);
+    expect(item(store, 2).gone).toBeNull();
+    expect(ids(store)).toEqual([1, 2, 3]);
+    await vi.waitFor(() => expect(puts()).toHaveLength(1));
+    puts()[0].ok();
+    await vi.waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[1]).toMatchObject({ path: "/api/library/2", body: { ...watchlist, undo: true } });
+  });
+
+  test("the slim rows are gone at the next load", async () => {
+    const { store } = await opened();
+    store.remove(2);
+    await vi.waitFor(() => expect(puts()).toHaveLength(1));
+    puts()[0].ok();
+    server.cards = [card(1), card(3)];
+    store.hide();
+    store.show();
+    await vi.waitFor(() => expect(store.getView().loading).toBe(false));
+    expect(ids(store)).toEqual([1, 3]);
+  });
+
+  test("a failed save puts the card back with 'not saved'", async () => {
+    const { store } = await opened();
+    store.remove(2);
+    await vi.waitFor(() => expect(puts()).toHaveLength(1));
+    puts()[0].fail();
+    await vi.waitFor(() => expect(item(store, 2)).toMatchObject({ gone: null, notSaved: true }));
+    expect(item(store, 1)).toMatchObject({ gone: null, notSaved: false });
+  });
+
+  test("hiding a description shows 'hidden' at once and saves it, and showing it again is saved too", async () => {
+    const { store } = await opened();
+    store.hidePremise(1);
+    expect(item(store, 1).premiseHidden).toBe(true);
+    await vi.waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ path: "/api/premises/1" });
+    puts()[0].ok();
+    store.showPremise(1);
+    expect(item(store, 1).premiseHidden).toBe(false);
+    await vi.waitFor(() => expect(requests.filter((r) => r.method === "DELETE")).toHaveLength(1));
+    expect(requests.find((r) => r.method === "DELETE")!.path).toBe("/api/premises/1");
+  });
+
+  test("saves go one at a time, in order", async () => {
+    const { store } = await opened();
+    store.seen(1, loved as never);
+    store.remove(2);
+    await flush();
+    expect(puts()).toHaveLength(1);
+    puts()[0].ok();
+    await vi.waitFor(() => expect(puts()).toHaveLength(2));
+  });
+});
+
+describe("films added from the search", () => {
+  test("the list loads at once, without waiting for an add that is running", async () => {
+    const adds = createAddStore();
+    void adds.add({ id: 9, title: "Film 9" }, watchlist as never);
+    const { store } = await opened(createSaveQueue(() => {}), adds);
+    expect(ids(store)).toEqual([1, 2, 3]);
+    expect(adds.getView().rows[0]).toMatchObject({ id: 9, status: "adding" });
+  });
+
+  test("a finished add puts the film's card on top, and nothing else on screen changes", async () => {
+    const adds = createAddStore();
+    const { store } = await opened(createSaveQueue(() => {}), adds);
+    store.remove(2);
+    await vi.waitFor(() => expect(puts()).toHaveLength(1));
+    puts()[0].ok();
+    const before = [item(store, 1), item(store, 2), item(store, 3)];
+    const done = adds.add({ id: 9, title: "Film 9" }, watchlist as never);
+    await flush();
+    server.cards = [card(9, { addedAt: new Date(Date.UTC(2026, 5, 1)).toISOString() }), card(1), card(3)];
+    const post = requests.find((r) => r.method === "POST")!;
+    post.ok({ result: "added" });
+    await done;
+    await vi.waitFor(() => expect(ids(store)).toEqual([9, 1, 2, 3]));
+    expect([item(store, 1), item(store, 2), item(store, 3)]).toEqual(before);
+    expect(item(store, 2).gone).toBe("Film 2 is off your watchlist");
+  });
+
+  test("a film added while the list is loading is put on top after the list, even if that list lacks it", async () => {
+    const adds = createAddStore();
+    const store = createWatchlistStore(createSaveQueue(() => {}), adds);
+    hold = true;
+    const done = adds.add({ id: 9, title: "Film 9" }, watchlist as never);
+    store.show();
+    await flush();
+    requests.find((r) => r.method === "POST")!.ok({ result: "added" });
+    await done;
+    // The list was read before the add was done, so it lacks the film.
+    hold = false;
+    server.cards = [card(9), card(1)];
+    requests.find((r) => r.method === "GET")!.ok({ cards: [card(1)] });
+    await vi.waitFor(() => expect(ids(store)).toEqual([9, 1]));
+  });
+
+  test("an add that finishes while the tab is not shown changes nothing, the next load has it", async () => {
+    const adds = createAddStore();
+    const { store } = await opened(createSaveQueue(() => {}), adds);
+    store.hide();
+    const done = adds.add({ id: 9, title: "Film 9" }, watchlist as never);
+    await flush();
+    const before = gets;
+    requests.find((r) => r.method === "POST")!.ok({ result: "added" });
+    await done;
+    await flush();
+    expect(gets).toBe(before);
+  });
+});
